@@ -65,8 +65,15 @@ before you run it and open it again after.
 Complete beginners: follow [INSTALL.md](INSTALL.md) (English) or [INSTALL_FA.md](INSTALL_FA.md)
 (Persian), step by step.
 
-**Local web UI (no EDL required):** run `blade-editor --ui` (or `--ui-port 8765`, `--no-open`) to
-open a local browser interface on `127.0.0.1` protected by a one-time token (for local use only).
+**Local web UI (no Claude or EDL required):** run `blade-editor --ui` (or `--ui-port 8765`,
+`--no-open`) to open a local browser interface on `127.0.0.1` protected by a one-time token (for
+local use only). Quick install/run with `pipx` or `uvx`:
+
+```bash
+pipx install "git+https://github.com/PArsa1276/blade-editor.git" && blade-editor --ui
+# or run directly without installing permanently:
+uvx --from "git+https://github.com/PArsa1276/blade-editor.git" blade-editor --ui
+```
 
 ## Everything it can do
 
