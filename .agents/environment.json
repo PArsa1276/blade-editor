@@ -1,0 +1,3 @@
+{
+  "install": "bash -e -c 'command -v ffmpeg >/dev/null || (sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg); python3 -m pip install -q --disable-pip-version-check -e \".[captions,subject,test]\"; mkdir -p \"$HOME/.claude/skills\" && cp -R skill/* \"$HOME/.claude/skills/\"; python3 -c \"import blade_editor.server\"'"
+}
