@@ -1265,6 +1265,28 @@ def main() -> None:
         for f in register():
             print(f"OK: {f}")
         return
+    ui_port: int | None = None
+    for i, arg in enumerate(sys.argv[1:], start=1):
+        if arg == "--ui-port":
+            if i + 1 >= len(sys.argv):
+                raise SystemExit("--ui-port requires a port number.")
+            try:
+                ui_port = int(sys.argv[i + 1])
+            except ValueError as exc:
+                raise SystemExit(f"Invalid --ui-port value: {sys.argv[i + 1]!r}") from exc
+        elif arg.startswith("--ui-port="):
+            raw = arg.split("=", 1)[1]
+            try:
+                ui_port = int(raw)
+            except ValueError as exc:
+                raise SystemExit(f"Invalid --ui-port value: {raw!r}") from exc
+    if "--ui" in sys.argv or ui_port is not None:
+        port = 0 if ui_port is None else ui_port
+        if not (0 <= port <= 65535):
+            raise SystemExit(f"Port must be between 0 and 65535, got {port}")
+        from . import webui
+        webui.serve(port=port, open_browser="--no-open" not in sys.argv)
+        return
     mcp.run("stdio")
 
 

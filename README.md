@@ -65,6 +65,9 @@ before you run it and open it again after.
 Complete beginners: follow [INSTALL.md](INSTALL.md) (English) or [INSTALL_FA.md](INSTALL_FA.md)
 (Persian), step by step.
 
+**Local web UI (no EDL required):** run `blade-editor --ui` (or `--ui-port 8765`, `--no-open`) to
+open a local browser interface on `127.0.0.1` protected by a one-time token (for local use only).
+
 ## Everything it can do
 
 ### 👀 See and measure

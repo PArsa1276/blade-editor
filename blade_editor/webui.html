@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blade Editor — رابط محلی ادیت ویدیو</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --surface: #181c24;
+      --surface-2: #202633;
+      --border: #2e3748;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --ok: #22c55e;
+      --err: #ef4444;
+      --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .wrap {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 20px 16px 48px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 12px;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 1.35rem;
+    }
+    .badge {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .status-bar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-right: 4px solid var(--ok);
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin-bottom: 18px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      outline: none;
+    }
+    .status-bar:focus {
+      box-shadow: 0 0 0 2px var(--accent);
+    }
+    .status-bar.running { border-right-color: var(--warn); }
+    .status-bar.error { border-right-color: var(--err); }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .tab-btn {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 14px;
+      cursor: pointer;
+      font: inherit;
+      font-weight: 600;
+    }
+    .tab-btn[aria-selected="true"] {
+      background: var(--accent);
+      color: #0b1120;
+      border-color: var(--accent);
+    }
+    .panel {
+      display: none;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+    }
+    .panel.active { display: block; }
+    .panel h2 {
+      margin: 0 0 12px;
+      font-size: 1.1rem;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 12px;
+    }
+    .field {
+      margin-bottom: 12px;
+    }
+    .field label {
+      display: block;
+      margin-bottom: 5px;
+      font-size: 0.92rem;
+      color: var(--text);
+      font-weight: 500;
+    }
+    .field input[type="text"],
+    .field input[type="number"],
+    .field select,
+    .field textarea {
+      width: 100%;
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font: inherit;
+      direction: ltr;
+      text-align: left;
+    }
+    .field textarea {
+      min-height: 84px;
+      resize: vertical;
+    }
+    .field select {
+      direction: rtl;
+      text-align: right;
+    }
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 8px 0 14px;
+    }
+    .check-row input { width: 16px; height: 16px; }
+    .submode {
+      display: flex;
+      gap: 14px;
+      margin-bottom: 14px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .submode label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+    .hidden { display: none; }
+    button.primary {
+      background: var(--accent);
+      color: #0b1120;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 20px;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button.primary:hover:not(:disabled) { background: var(--accent-hover); }
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .result-box {
+      margin-top: 20px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .result-box h3 {
+      margin: 0 0 8px;
+      font-size: 1rem;
+    }
+    .summary-line {
+      margin: 0 0 10px;
+      font-weight: 600;
+      color: var(--accent);
+      word-break: break-all;
+    }
+    .summary-line.err { color: var(--err); }
+    pre {
+      margin: 0;
+      background: #090b0f;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 12px;
+      overflow-x: auto;
+      direction: ltr;
+      text-align: left;
+      font-size: 0.85rem;
+      max-height: 360px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Blade Editor — رابط محلی</h1>
+      <span id="version-badge" class="badge">نسخه: ...</span>
+    </header>
+
+    <div id="status-bar" class="status-bar" role="status" aria-live="polite" tabindex="-1">
+      <span id="status-spinner" aria-hidden="true">●</span>
+      <span id="status-text">آماده</span>
+    </div>
+
+    <nav class="tabs" role="tablist" aria-label="بخش‌های ادیت">
+      <button type="button" class="tab-btn" role="tab" aria-selected="true" data-tab="tab-ref">از مرجع بساز</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="tab-auto">سبک دستی</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="tab-fx">افکت / ترنزیشن</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="tab-up">آپ‌اسکیل</button>
+    </nav>
+
+    <!-- تب ۱: از مرجع بساز -->
+    <section id="tab-ref" class="panel active" role="tabpanel">
+      <h2>ادیت خودکار از روی ویدیوی مرجع</h2>
+      <form id="form-ref">
+        <div class="field">
+          <label for="ref-path">مسیر ویدیوی مرجع (reference_path)</label>
+          <input id="ref-path" name="reference_path" type="text" required placeholder="/path/to/reference.mp4">
+        </div>
+        <div class="field">
+          <label for="ref-sources">مسیر کلیپ‌های خام (هر خط یک مسیر)</label>
+          <textarea id="ref-sources" name="sources" required placeholder="/path/to/clip1.mp4&#10;/path/to/clip2.mp4"></textarea>
+        </div>
+        <div class="grid">
+          <div class="field">
+            <label for="ref-music">مسیر فایل موسیقی (music)</label>
+            <input id="ref-music" name="music" type="text" required placeholder="/path/to/music.mp3">
+          </div>
+          <div class="field">
+            <label for="ref-out">مسیر ویدیوی خروجی (output_path)</label>
+            <input id="ref-out" name="output_path" type="text" required placeholder="/path/to/output.mp4">
+          </div>
+        </div>
+        <div class="grid">
+          <div class="field">
+            <label for="ref-dur">مدت خروجی به ثانیه (اختیاری)</label>
+            <input id="ref-dur" name="duration" type="number" step="0.1" min="0.5" placeholder="مثلاً 15">
+          </div>
+          <div class="field">
+            <label for="ref-project">نام پروژه (اختیاری)</label>
+            <input id="ref-project" name="project" type="text" placeholder="default">
+          </div>
+        </div>
+        <div class="check-row">
+          <input id="ref-preview" name="preview" type="checkbox">
+          <label for="ref-preview">حالت پیش‌نمایش سریع (نیم‌سایز)</label>
+        </div>
+        <button type="submit" class="primary">بساز</button>
+      </form>
+    </section>
+
+    <!-- تب ۲: سبک دستی -->
+    <section id="tab-auto" class="panel" role="tabpanel">
+      <h2>ادیت خودکار با سبک انتخابی</h2>
+      <form id="form-auto">
+        <div class="field">
+          <label for="auto-sources">مسیر کلیپ‌های خام (هر خط یک مسیر)</label>
+          <textarea id="auto-sources" name="sources" required placeholder="/path/to/clip1.mp4&#10;/path/to/clip2.mp4"></textarea>
+        </div>
+        <div class="grid">
+          <div class="field">
+            <label for="auto-music">مسیر فایل موسیقی (music)</label>
+            <input id="auto-music" name="music" type="text" required placeholder="/path/to/music.mp3">
+          </div>
+          <div class="field">
+            <label for="auto-out">مسیر ویدیوی خروجی (output_path)</label>
+            <input id="auto-out" name="output_path" type="text" required placeholder="/path/to/output.mp4">
+          </div>
+        </div>
+        <div class="grid">
+          <div class="field">
+            <label for="auto-style">سبک (پریست‌ها، رسیپی‌های داخلی و سبک‌های کاربر)</label>
+            <select id="auto-style" name="style"></select>
+          </div>
+          <div class="field">
+            <label for="auto-dur">مدت خروجی به ثانیه (اختیاری)</label>
+            <input id="auto-dur" name="duration" type="number" step="0.1" min="0.5" placeholder="مثلاً 15">
+          </div>
+          <div class="field">
+            <label for="auto-project">نام پروژه (اختیاری)</label>
+            <input id="auto-project" name="project" type="text" placeholder="default">
+          </div>
+        </div>
+        <div class="check-row">
+          <input id="auto-preview" name="preview" type="checkbox">
+          <label for="auto-preview">حالت پیش‌نمایش سریع (نیم‌سایز)</label>
+        </div>
+        <button type="submit" class="primary">بساز</button>
+      </form>
+    </section>
+
+    <!-- تب ۳: افکت / ترنزیشن -->
+    <section id="tab-fx" class="panel" role="tabpanel">
+      <h2>اعمال افکت یا اتصال کلیپ‌ها با ترنزیشن</h2>
+      <div class="submode">
+        <label><input type="radio" name="fx-mode" value="effect" checked> اعمال افکت روی یک ویدیو</label>
+        <label><input type="radio" name="fx-mode" value="join"> اتصال چند کلیپ با ترنزیشن</label>
+      </div>
+
+      <form id="form-effect">
+        <div class="grid">
+          <div class="field">
+            <label for="fx-path">مسیر ویدیو (path)</label>
+            <input id="fx-path" name="path" type="text" required placeholder="/path/to/video.mp4">
+          </div>
+          <div class="field">
+            <label for="fx-out">مسیر خروجی (output_path)</label>
+            <input id="fx-out" name="output_path" type="text" required placeholder="/path/to/effect_out.mp4">
+          </div>
+        </div>
+        <div class="grid">
+          <div class="field">
+            <label for="fx-preset">پریست افکت یا رنگ</label>
+            <select id="fx-preset" name="preset"></select>
+          </div>
+          <div class="field">
+            <label for="fx-at">زمان شروع افکت (ثانیه)</label>
+            <input id="fx-at" name="at" type="number" step="0.1" min="0" value="0">
+          </div>
+          <div class="field">
+            <label for="fx-dur">مدت افکت (ثانیه، اختیاری)</label>
+            <input id="fx-dur" name="dur" type="number" step="0.05" min="0.05" placeholder="پیش‌فرض پریست">
+          </div>
+        </div>
+        <div class="field">
+          <label for="fx-project">نام پروژه (اختیاری)</label>
+          <input id="fx-project" name="project" type="text" placeholder="default">
+        </div>
+        <div class="check-row">
+          <input id="fx-preview" name="preview" type="checkbox">
+          <label for="fx-preview">حالت پیش‌نمایش سریع</label>
+        </div>
+        <button type="submit" class="primary">اعمال افکت</button>
+      </form>
+
+      <form id="form-join" class="hidden">
+        <div class="field">
+          <label for="join-clips">مسیر کلیپ‌ها برای اتصال (حداقل ۲ خط، هر خط یک مسیر)</label>
+          <textarea id="join-clips" name="clips" required placeholder="/path/to/clip1.mp4&#10;/path/to/clip2.mp4"></textarea>
+        </div>
+        <div class="grid">
+          <div class="field">
+            <label for="join-tr">نوع ترنزیشن</label>
+            <select id="join-tr" name="transition"></select>
+          </div>
+          <div class="field">
+            <label for="join-dur">مدت ترنزیشن (ثانیه، اختیاری)</label>
+            <input id="join-dur" name="dur" type="number" step="0.05" min="0" max="10" placeholder="پیش‌فرض">
+          </div>
+          <div class="field">
+            <label for="join-out">مسیر خروجی (output_path)</label>
+            <input id="join-out" name="output_path" type="text" required placeholder="/path/to/joined.mp4">
+          </div>
+        </div>
+        <div class="field">
+          <label for="join-project">نام پروژه (اختیاری)</label>
+          <input id="join-project" name="project" type="text" placeholder="default">
+        </div>
+        <div class="check-row">
+          <input id="join-preview" name="preview" type="checkbox">
+          <label for="join-preview">حالت پیش‌نمایش سریع</label>
+        </div>
+        <button type="submit" class="primary">اتصال کلیپ‌ها</button>
+      </form>
+    </section>
+
+    <!-- تب ۴: آپ‌اسکیل -->
+    <section id="tab-up" class="panel" role="tabpanel">
+      <h2>آپ‌اسکیل محلی ویدیو (2x / 4x)</h2>
+      <form id="form-up">
+        <div class="grid">
+          <div class="field">
+            <label for="up-path">مسیر ویدیوی ورودی (path)</label>
+            <input id="up-path" name="path" type="text" required placeholder="/path/to/input.mp4">
+          </div>
+          <div class="field">
+            <label for="up-out">مسیر ویدیوی خروجی (output_path)</label>
+            <input id="up-out" name="output_path" type="text" required placeholder="/path/to/upscaled.mp4">
+          </div>
+        </div>
+        <div class="grid">
+          <div class="field">
+            <label for="up-scale">ضریب بزرگ‌نمایی (scale)</label>
+            <select id="up-scale" name="scale">
+              <option value="2">2x</option>
+              <option value="4">4x</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="up-engine">موتور پردازش (engine)</label>
+            <select id="up-engine" name="engine">
+              <option value="auto">خودکار (Real-ESRGAN در صورت نصب، وگرنه ffmpeg)</option>
+              <option value="ffmpeg">ffmpeg (سریع و آفلاین)</option>
+              <option value="realesrgan">Real-ESRGAN (هوش مصنوعی محلی)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="up-sharpen">شدت شارپنس (0 تا 2)</label>
+            <input id="up-sharpen" name="sharpen" type="number" step="0.1" min="0" max="2" value="0.5">
+          </div>
+        </div>
+        <button type="submit" class="primary">اجرای آپ‌اسکیل</button>
+      </form>
+    </section>
+
+    <section class="result-box" aria-label="نتیجه اجرا">
+      <h3>نتیجه</h3>
+      <p id="result-summary" class="summary-line">هنوز عملیاتی اجرا نشده است.</p>
+      <pre id="result-json">{}</pre>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const params = new URLSearchParams(window.location.search);
+      const TOKEN = params.get("token") || "";
+
+      const statusBar = document.getElementById("status-bar");
+      const statusText = document.getElementById("status-text");
+      const statusSpinner = document.getElementById("status-spinner");
+      const versionBadge = document.getElementById("version-badge");
+      const resultSummary = document.getElementById("result-summary");
+      const resultJson = document.getElementById("result-json");
+
+      const spinFrames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+      let spinTimer = null;
+      let spinIdx = 0;
+
+      function setStatus(state, message) {
+        statusBar.classList.remove("running", "error");
+        if (spinTimer) {
+          clearInterval(spinTimer);
+          spinTimer = null;
+        }
+        if (state === "running") {
+          statusBar.classList.add("running");
+          spinTimer = setInterval(function () {
+            spinIdx = (spinIdx + 1) % spinFrames.length;
+            statusSpinner.textContent = spinFrames[spinIdx];
+          }, 120);
+        } else if (state === "error") {
+          statusBar.classList.add("error");
+          statusSpinner.textContent = "✖";
+          statusBar.focus();
+        } else {
+          statusSpinner.textContent = "●";
+        }
+        statusText.textContent = message;
+      }
+
+      function setBusy(busy) {
+        const buttons = document.querySelectorAll("button[type='submit']");
+        buttons.forEach(function (btn) {
+          btn.disabled = busy;
+        });
+      }
+
+      function linesToList(raw) {
+        return raw.split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
+      }
+
+      function optNumber(val) {
+        if (val === "" || val === null || val === undefined) return null;
+        const n = Number(val);
+        return Number.isFinite(n) ? n : null;
+      }
+
+      function appendOptGroup(selectEl, label, items) {
+        if (!items || !items.length) return;
+        const grp = document.createElement("optgroup");
+        grp.label = label;
+        items.forEach(function (item) {
+          const opt = document.createElement("option");
+          opt.value = item.value;
+          opt.textContent = item.label;
+          grp.appendChild(opt);
+        });
+        selectEl.appendChild(grp);
+      }
+
+      async function apiFetch(url, options) {
+        const opts = Object.assign({}, options || {});
+        opts.headers = Object.assign({ "X-Blade-Token": TOKEN }, opts.headers || {});
+        const resp = await fetch(url, opts);
+        const body = await resp.json();
+        return { status: resp.status, body: body };
+      }
+
+      async function runJob(endpoint, payload) {
+        setBusy(true);
+        setStatus("running", "در حال اجرا… لطفاً صبر کنید");
+        resultSummary.classList.remove("err");
+        resultSummary.textContent = "در حال پردازش درخواست…";
+        try {
+          const res = await apiFetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          resultJson.textContent = JSON.stringify(res.body, null, 2);
+          if (!res.body.ok) {
+            resultSummary.classList.add("err");
+            resultSummary.textContent = "خطا: " + (res.body.error || "خطای ناشناخته");
+            setStatus("error", "خطا: " + (res.body.error || ("HTTP " + res.status)));
+          } else {
+            const outPath = (res.body.result && (
+              (res.body.result.result && res.body.result.result.output) ||
+              res.body.result.output ||
+              res.body.result.edl_path
+            )) || "انجام شد";
+            resultSummary.textContent = "خروجی آماده شد: " + outPath;
+            setStatus("ready", "آماده — عملیات با موفقیت انجام شد");
+          }
+        } catch (err) {
+          resultSummary.classList.add("err");
+          resultSummary.textContent = "خطای ارتباط با سرور محلی: " + String(err);
+          resultJson.textContent = JSON.stringify({ ok: false, error: String(err) }, null, 2);
+          setStatus("error", "خطا در ارتباط با سرور");
+        } finally {
+          setBusy(false);
+        }
+      }
+
+      // Tabs
+      document.querySelectorAll(".tab-btn").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          document.querySelectorAll(".tab-btn").forEach(function (b) {
+            b.setAttribute("aria-selected", "false");
+          });
+          document.querySelectorAll(".panel").forEach(function (p) {
+            p.classList.remove("active");
+          });
+          btn.setAttribute("aria-selected", "true");
+          const target = document.getElementById(btn.getAttribute("data-tab"));
+          if (target) target.classList.add("active");
+        });
+      });
+
+      // Effect vs Join mode toggle
+      document.querySelectorAll("input[name='fx-mode']").forEach(function (radio) {
+        radio.addEventListener("change", function () {
+          const isJoin = radio.value === "join" && radio.checked;
+          document.getElementById("form-effect").classList.toggle("hidden", isJoin);
+          document.getElementById("form-join").classList.toggle("hidden", !isJoin);
+        });
+      });
+
+      // Form handlers
+      document.getElementById("form-ref").addEventListener("submit", function (e) {
+        e.preventDefault();
+        runJob("/api/reference", {
+          reference_path: document.getElementById("ref-path").value.trim(),
+          sources: linesToList(document.getElementById("ref-sources").value),
+          music: document.getElementById("ref-music").value.trim(),
+          output_path: document.getElementById("ref-out").value.trim(),
+          duration: optNumber(document.getElementById("ref-dur").value),
+          preview: document.getElementById("ref-preview").checked,
+          project: document.getElementById("ref-project").value.trim() || null,
+        });
+      });
+
+      document.getElementById("form-auto").addEventListener("submit", function (e) {
+        e.preventDefault();
+        runJob("/api/auto", {
+          sources: linesToList(document.getElementById("auto-sources").value),
+          music: document.getElementById("auto-music").value.trim(),
+          output_path: document.getElementById("auto-out").value.trim(),
+          style: document.getElementById("auto-style").value,
+          duration: optNumber(document.getElementById("auto-dur").value),
+          preview: document.getElementById("auto-preview").checked,
+          project: document.getElementById("auto-project").value.trim() || null,
+        });
+      });
+
+      document.getElementById("form-effect").addEventListener("submit", function (e) {
+        e.preventDefault();
+        runJob("/api/effect", {
+          path: document.getElementById("fx-path").value.trim(),
+          output_path: document.getElementById("fx-out").value.trim(),
+          preset: document.getElementById("fx-preset").value,
+          at: optNumber(document.getElementById("fx-at").value) || 0,
+          dur: optNumber(document.getElementById("fx-dur").value),
+          preview: document.getElementById("fx-preview").checked,
+          project: document.getElementById("fx-project").value.trim() || null,
+        });
+      });
+
+      document.getElementById("form-join").addEventListener("submit", function (e) {
+        e.preventDefault();
+        runJob("/api/join", {
+          clips: linesToList(document.getElementById("join-clips").value),
+          transition: document.getElementById("join-tr").value,
+          dur: optNumber(document.getElementById("join-dur").value),
+          output_path: document.getElementById("join-out").value.trim(),
+          preview: document.getElementById("join-preview").checked,
+          project: document.getElementById("join-project").value.trim() || null,
+        });
+      });
+
+      document.getElementById("form-up").addEventListener("submit", function (e) {
+        e.preventDefault();
+        runJob("/api/upscale", {
+          path: document.getElementById("up-path").value.trim(),
+          output_path: document.getElementById("up-out").value.trim(),
+          scale: parseInt(document.getElementById("up-scale").value, 10),
+          engine: document.getElementById("up-engine").value,
+          sharpen: optNumber(document.getElementById("up-sharpen").value),
+        });
+      });
+
+      // Load info on startup
+      async function loadInfo() {
+        setStatus("running", "در حال بارگذاری فهرست سبک‌ها و پریست‌ها…");
+        try {
+          const res = await apiFetch("/api/info", { method: "GET" });
+          if (!res.body.ok) {
+            setStatus("error", "خطا در بارگذاری اطلاعات: " + (res.body.error || "Forbidden"));
+            return;
+          }
+          const info = res.body.result;
+          versionBadge.textContent = "نسخه: " + (info.version || "unknown");
+
+          const styleSelect = document.getElementById("auto-style");
+          while (styleSelect.firstChild) styleSelect.removeChild(styleSelect.firstChild);
+          appendOptGroup(styleSelect, "پریست‌های سریع", (info.styles.presets || []).map(function (n) {
+            return { value: n, label: n };
+          }));
+          appendOptGroup(styleSelect, "سبک‌های آماده داخلی", (info.styles.recipes || []).map(function (r) {
+            return { value: r.name, label: r.name + " (" + r.grade + ")" };
+          }));
+          appendOptGroup(styleSelect, "سبک‌های ذخیره‌شده کاربر", (info.styles.user || []).map(function (n) {
+            return { value: n, label: n };
+          }));
+
+          const fxSelect = document.getElementById("fx-preset");
+          while (fxSelect.firstChild) fxSelect.removeChild(fxSelect.firstChild);
+          appendOptGroup(fxSelect, "پریست‌های افکت", (info.presets.effects || []).map(function (e) {
+            return { value: e.name, label: e.name + " — " + e.category };
+          }));
+          appendOptGroup(fxSelect, "رنگ‌بندی (Grade)", (info.presets.grades || []).map(function (g) {
+            return { value: g, label: g };
+          }));
+
+          const trSelect = document.getElementById("join-tr");
+          while (trSelect.firstChild) trSelect.removeChild(trSelect.firstChild);
+          appendOptGroup(trSelect, "ترنزیشن‌های محلی", (info.presets.transitions || []).map(function (t) {
+            return { value: t.name, label: t.name + " (" + t.dur + "s)" };
+          }));
+
+          setStatus("ready", "آماده");
+        } catch (err) {
+          setStatus("error", "خطا در بارگذاری: " + String(err));
+        }
+      }
+
+      loadInfo();
+    })();
+  </script>
+</body>
+</html>
