@@ -48,31 +48,33 @@ def render(entry: str, out: str | Path, comp: str | None = None, props: dict | N
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = {bg: out.with_name(f"{out.stem}_{bg}.mov") for bg in ("black", "white")}
-    for bg, path in tmp.items():
-        cmd = [*kg, "render", str(entry_p), "-o", str(path), "--codec", "prores",
-               "--prores-profile", "4444", "--concurrency", "4"]
-        if comp:
-            cmd += ["--comp", comp]
-        if props:
-            cmd += ["--props", json.dumps(props, ensure_ascii=False)]
-        if draft:
-            cmd.append("--draft")
-        p = subprocess.run(cmd, cwd=entry_p.parent, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
-                           env={**os.environ, **(env or {}), "BLADE_BG": bg})
-        if p.returncode != 0:
-            raise RuntimeError(f"kinetograph render failed:\n{(p.stderr or p.stdout)[-2000:]}")
-    # alpha = 1 - (white - black); colour = black / alpha (unpremultiply).
-    ff.run(["-i", str(tmp["black"]), "-i", str(tmp["white"]), "-filter_complex",
-            "[0:v]format=gbrp,split[b0][b1];[1:v]format=gbrp[w];"
-            "[w][b0]blend=all_mode=difference,extractplanes=g,negate,"
-            "lut=y='clip((val-2)*255/253,0,255)'[a];"
-            "[b1][a]alphamerge,unpremultiply=inplace=1,format=yuva444p10le[v]",
-            "-map", "[v]", "-c:v", "prores_ks", "-profile:v", "4", str(out)])
-    if _identical(tmp):
-        raise RuntimeError("The black and white renders are the same, so no alpha could be made. "
-                           "Set <Composition background={process.env.BLADE_BG ?? 'transparent'}>.")
-    for p in tmp.values():
-        p.unlink(missing_ok=True)
+    try:
+        for bg, path in tmp.items():
+            cmd = [*kg, "render", str(entry_p), "-o", str(path), "--codec", "prores",
+                   "--prores-profile", "4444", "--concurrency", "4"]
+            if comp:
+                cmd += ["--comp", comp]
+            if props:
+                cmd += ["--props", json.dumps(props, ensure_ascii=False)]
+            if draft:
+                cmd.append("--draft")
+            p = subprocess.run(cmd, cwd=entry_p.parent, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
+                               env={**os.environ, **(env or {}), "BLADE_BG": bg})
+            if p.returncode != 0:
+                raise RuntimeError(f"kinetograph render failed:\n{(p.stderr or p.stdout)[-2000:]}")
+        # alpha = 1 - (white - black); colour = black / alpha (unpremultiply).
+        ff.run(["-i", str(tmp["black"]), "-i", str(tmp["white"]), "-filter_complex",
+                "[0:v]format=gbrp,split[b0][b1];[1:v]format=gbrp[w];"
+                "[w][b0]blend=all_mode=difference,extractplanes=g,negate,"
+                "lut=y='clip((val-2)*255/253,0,255)'[a];"
+                "[b1][a]alphamerge,unpremultiply=inplace=1,format=yuva444p10le[v]",
+                "-map", "[v]", "-c:v", "prores_ks", "-profile:v", "4", str(out)])
+        if _identical(tmp):
+            raise RuntimeError("The black and white renders are the same, so no alpha could be made. "
+                               "Set <Composition background={process.env.BLADE_BG ?? 'transparent'}>.")
+    finally:
+        for p in tmp.values():
+            p.unlink(missing_ok=True)
     info = ff.probe(out)
     return {"path": str(out.resolve()), "duration": info["duration"],
             "width": info["video"]["width"], "height": info["video"]["height"],
@@ -101,18 +103,19 @@ TEMPLATES = {
 def template(name: str, out: str | Path, props: dict | None = None, width: int = 1080, height: int = 1920,
              fps: int = 30, duration: float = 3.0, draft: bool = False) -> dict:
     """Render a built-in motion template to a transparent ProRes 4444 clip."""
-    import shutil
     if name not in TEMPLATES:
         raise ValueError(f"Unknown template '{name}'. Use: {', '.join(TEMPLATES)}")
     out = Path(out)
     work = out.parent / f".motion_{name}"
     if work.exists():
         shutil.rmtree(work)
-    shutil.copytree(TEMPLATES_DIR / name, work)
-    (work / "public").mkdir(exist_ok=True)
-    shutil.copy(Path(__file__).with_name("fonts") / "Vazirmatn-Black.ttf", work / "public")
-    r = render(str(work / "index.tsx"), out, "Main", props, draft,
-               env={"BLADE_W": str(int(width)), "BLADE_H": str(int(height)), "BLADE_FPS": str(int(fps)),
-                    "BLADE_DUR": str(float(duration))})
-    shutil.rmtree(work, ignore_errors=True)
+    try:
+        shutil.copytree(TEMPLATES_DIR / name, work)
+        (work / "public").mkdir(exist_ok=True)
+        shutil.copy(Path(__file__).with_name("fonts") / "Vazirmatn-Black.ttf", work / "public")
+        r = render(str(work / "index.tsx"), out, "Main", props, draft,
+                   env={"BLADE_W": str(int(width)), "BLADE_H": str(int(height)), "BLADE_FPS": str(int(fps)),
+                        "BLADE_DUR": str(float(duration))})
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
     return {**r, "template": name}
