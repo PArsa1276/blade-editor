@@ -193,3 +193,183 @@ def validate(effects: list[Any]) -> None:
     for e in effects:
         if not isinstance(e, dict) or e.get("type") not in EFFECT_DOCS:
             raise ValueError(f"Bad effect {e!r}. Known types: {', '.join(EFFECT_DOCS)}")
+
+
+# --- local preset libraries (usable directly without hand-writing EDL) ------
+
+EFFECT_PRESETS: dict[str, dict[str, Any]] = {
+    "cinematic_film": {
+        "category": "cinematic",
+        "description": "Teal-orange film look with subtle grain, vignette, and 2.35:1 letterbox bars.",
+        "grade": "teal_orange",
+        "effects": [
+            {"type": "grain", "amount": 8},
+            {"type": "vignette", "amount": 0.4},
+            {"type": "letterbox", "amount": 0.12},
+        ],
+    },
+    "vhs_retro": {
+        "category": "retro",
+        "description": "Vintage colour wash, chromatic aberration, heavy grain, and dark vignette.",
+        "grade": "vintage",
+        "effects": [
+            {"type": "grain", "amount": 18},
+            {"type": "rgb_split", "at": 0.0, "dur": 0.35, "amount": 12},
+            {"type": "vignette", "amount": 0.5},
+        ],
+    },
+    "cyber_glitch": {
+        "category": "energy",
+        "description": "Neon cyber grade with RGB split and digital glitch burst.",
+        "grade": "cyber",
+        "effects": [
+            {"type": "glitch", "at": 0.0, "dur": 0.3, "amount": 1.0},
+            {"type": "rgb_split", "at": 0.0, "dur": 0.3, "amount": 14},
+        ],
+    },
+    "hype_punch": {
+        "category": "energy",
+        "description": "Punchy colours with a fast zoom punch and white flash hit.",
+        "grade": "punchy",
+        "effects": [
+            {"type": "zoom_punch", "at": 0.0, "dur": 0.25, "amount": 0.18},
+            {"type": "flash", "at": 0.0, "dur": 0.15, "amount": 0.75},
+        ],
+    },
+    "shake_impact": {
+        "category": "energy",
+        "description": "Impact camera shake with brief motion blur and flash.",
+        "grade": None,
+        "effects": [
+            {"type": "shake", "at": 0.0, "dur": 0.4, "amount": 22, "freq": 30},
+            {"type": "motion_blur", "at": 0.0, "dur": 0.25, "amount": 4},
+            {"type": "flash", "at": 0.0, "dur": 0.12, "amount": 0.65},
+        ],
+    },
+    "dreamy_glow": {
+        "category": "mood",
+        "description": "Soft faded look with gentle blur pulse and vignette.",
+        "grade": "faded",
+        "effects": [
+            {"type": "blur", "at": 0.0, "dur": 0.35, "amount": 5},
+            {"type": "vignette", "amount": 0.35},
+        ],
+    },
+    "noir_drama": {
+        "category": "cinematic",
+        "description": "High-contrast black & white with film grain, vignette, and letterbox.",
+        "grade": "high_contrast_bw",
+        "effects": [
+            {"type": "grain", "amount": 12},
+            {"type": "vignette", "amount": 0.55},
+            {"type": "letterbox", "amount": 0.12},
+        ],
+    },
+    "strobe_club": {
+        "category": "energy",
+        "description": "Cyber look with high-energy brightness strobe and camera shake.",
+        "grade": "cyber",
+        "effects": [
+            {"type": "strobe", "at": 0.0, "dur": 0.6, "rate": 10, "amount": 0.65},
+            {"type": "shake", "at": 0.0, "dur": 0.6, "amount": 16, "freq": 28},
+        ],
+    },
+    "slow_push": {
+        "category": "cinematic",
+        "description": "Smooth slow push-in zoom with subtle vignette.",
+        "grade": None,
+        "effects": [
+            {"type": "zoom", "at": 0.0, "from": 1.0, "to": 1.12},
+            {"type": "vignette", "amount": 0.3},
+        ],
+    },
+    "cold_thriller": {
+        "category": "mood",
+        "description": "Cold desaturated tint with dark vignette and fine grain.",
+        "grade": "cold",
+        "effects": [
+            {"type": "grain", "amount": 10},
+            {"type": "vignette", "amount": 0.5},
+        ],
+    },
+    "warm_sunset": {
+        "category": "mood",
+        "description": "Warm golden boost with soft vignette.",
+        "grade": "warm",
+        "effects": [
+            {"type": "vignette", "amount": 0.25},
+        ],
+    },
+    "flash_invert": {
+        "category": "energy",
+        "description": "Quick negative colour flash for beat drops and transitions.",
+        "grade": None,
+        "effects": [
+            {"type": "invert", "at": 0.0, "dur": 0.12},
+            {"type": "flash", "at": 0.0, "dur": 0.15, "amount": 0.6},
+        ],
+    },
+}
+
+TRANSITION_PRESETS: dict[str, dict[str, Any]] = {
+    "cut": {"type": "cut", "dur": 0.0, "category": "basic", "description": "Hard cut (no overlap)."},
+    "flash": {"type": "flash", "dur": 0.25, "category": "energy", "description": "White flash cut between clips."},
+    "zoom": {"type": "zoom", "dur": 0.3, "category": "energy", "description": "Punchy zoom-in cut."},
+    "glitch": {"type": "glitch", "dur": 0.25, "category": "energy", "description": "RGB glitch cut."},
+    "whip": {"type": "whip", "dur": 0.25, "category": "energy", "description": "Fast whip-pan blur cut."},
+    "fade": {"type": "fade", "dur": 0.35, "category": "smooth", "description": "Classic crossfade dissolve."},
+    "fadeblack": {"type": "fadeblack", "dur": 0.45, "category": "smooth", "description": "Dip to black between shots."},
+    "fadewhite": {"type": "fadewhite", "dur": 0.4, "category": "smooth", "description": "Dip to white between shots."},
+    "dissolve": {"type": "dissolve", "dur": 0.4, "category": "smooth", "description": "Organic pixel dissolve."},
+    "slideleft": {"type": "slideleft", "dur": 0.35, "category": "slide", "description": "Incoming clip slides in from right."},
+    "slideright": {"type": "slideright", "dur": 0.35, "category": "slide", "description": "Incoming clip slides in from left."},
+    "slideup": {"type": "slideup", "dur": 0.35, "category": "slide", "description": "Incoming clip slides up from bottom."},
+    "slidedown": {"type": "slidedown", "dur": 0.35, "category": "slide", "description": "Incoming clip slides down from top."},
+    "smoothleft": {"type": "smoothleft", "dur": 0.35, "category": "slide", "description": "Soft-edge left wipe."},
+    "wipeleft": {"type": "wipeleft", "dur": 0.35, "category": "wipe", "description": "Hard wipe left."},
+    "wiperight": {"type": "wiperight", "dur": 0.35, "category": "wipe", "description": "Hard wipe right."},
+    "circleopen": {"type": "circleopen", "dur": 0.4, "category": "shape", "description": "Circular iris reveal."},
+    "circleclose": {"type": "circleclose", "dur": 0.4, "category": "shape", "description": "Circular iris close."},
+    "radial": {"type": "radial", "dur": 0.4, "category": "shape", "description": "Clock-hand radial wipe."},
+    "pixelize": {"type": "pixelize", "dur": 0.35, "category": "stylized", "description": "Retro mosaic pixel transition."},
+    "hblur": {"type": "hblur", "dur": 0.3, "category": "stylized", "description": "Horizontal directional blur blend."},
+    "zoomin": {"type": "zoomin", "dur": 0.35, "category": "energy", "description": "Smooth zoom-in crossfade."},
+    "squeezeh": {"type": "squeezeh", "dur": 0.35, "category": "stylized", "description": "Horizontal squeeze transition."},
+}
+
+_WINDOWED_TYPES = {"zoom_punch", "zoom", "shake", "flash", "rgb_split", "glitch", "blur", "motion_blur", "invert", "strobe"}
+
+
+def resolve_effect_preset(name: str, at: float = 0.0, dur: float | None = None) -> dict[str, Any]:
+    """Return {'grade': str | None, 'effects': list[dict]} for a preset or grade name."""
+    if name in EFFECT_PRESETS:
+        spec = EFFECT_PRESETS[name]
+        items: list[dict[str, Any]] = []
+        for e in spec["effects"]:
+            item = dict(e)
+            if item["type"] in _WINDOWED_TYPES:
+                item["at"] = round(float(at) + float(item.get("at", 0.0)), 4)
+                if dur is not None and (item["type"] != "zoom" or "dur" in item):
+                    item["dur"] = float(dur)
+                elif dur is not None and item["type"] == "zoom":
+                    item["dur"] = float(dur)
+            items.append(item)
+        return {"grade": spec.get("grade"), "effects": items}
+    if name in GRADES and name != "none":
+        return {"grade": name, "effects": []}
+    allowed = list(EFFECT_PRESETS) + [g for g in GRADES if g != "none"]
+    raise ValueError(f"Unknown effect preset {name!r}. Allowed presets: {', '.join(allowed)}")
+
+
+def resolve_transition_preset(name: str, dur: float | None = None) -> dict[str, Any]:
+    """Return {'type': str, 'dur': float} for a transition preset name."""
+    if name not in TRANSITION_PRESETS:
+        raise ValueError(
+            f"Unknown transition preset {name!r}. Allowed transitions: {', '.join(TRANSITION_PRESETS)}"
+        )
+    spec = TRANSITION_PRESETS[name]
+    out_dur = float(spec["dur"] if dur is None else dur)
+    if out_dur < 0:
+        raise ValueError(f"Transition duration must be >= 0, got {out_dur}")
+    return {"type": spec["type"], "dur": out_dur}
+

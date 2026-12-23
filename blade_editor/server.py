@@ -7,7 +7,10 @@ import inspect
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -260,7 +263,8 @@ def capabilities() -> dict:
         "text_anims": list(text.ANIMS),
         "sfx_kinds": sfx.kinds(),
         "auto_edit_presets": autoedit.PRESETS,
-        "auto_edit_styles": styles(),
+        "auto_edit_styles": _styles(),
+        "effect_presets": _effect_presets(),
         "captions_available": captions.available(),
     }
 
@@ -496,10 +500,7 @@ def learn_edit(reference_path: str, name: str, tags: str = "", notes: str = "",
     return {"saved": str(path), "name": path.stem, "style": r["style"], "measured": recipe["measured"]}
 
 
-@mcp.tool()
-def styles() -> dict:
-    """List every named style accepted by auto_edit: built-in presets, built-in recipes,
-    and the user's saved recipes from learn_edit."""
+def _styles() -> dict:
     return {
         "presets": list(autoedit.PRESETS),
         "recipes": [
@@ -512,6 +513,190 @@ def styles() -> dict:
             for r in recipes.RECIPES
         ],
         "user": [r["name"] for r in recipes.user_recipes() if r.get("style")],
+    }
+
+
+@mcp.tool()
+def styles() -> dict:
+    """List every named style accepted by auto_edit: built-in presets, built-in recipes,
+    and the user's saved recipes from learn_edit."""
+    return _styles()
+
+
+def _effect_presets() -> dict:
+    return {
+        "effects": [
+            {
+                "name": name,
+                "category": spec["category"],
+                "description": spec["description"],
+                "grade": spec.get("grade"),
+            }
+            for name, spec in effects.EFFECT_PRESETS.items()
+        ],
+        "transitions": [
+            {
+                "name": name,
+                "category": spec["category"],
+                "dur": spec["dur"],
+                "description": spec["description"],
+            }
+            for name, spec in effects.TRANSITION_PRESETS.items()
+        ],
+        "grades": [g for g in effects.GRADES if g != "none"],
+    }
+
+
+@mcp.tool()
+def effect_presets() -> dict:
+    """List all local effect presets, transition presets, and colour grades that can be applied
+    directly with apply_effect_preset() or join_with_transition() without writing an EDL."""
+    return _effect_presets()
+
+
+@mcp.tool()
+def apply_effect_preset(path: str, output_path: str, preset: str,
+                        at: float = 0.0, dur: float | None = None,
+                        preview: bool = False, project: str | None = None) -> dict:
+    """Apply a named local effect preset (or colour grade) to a video in one call, without writing
+    an EDL. See effect_presets() for all preset names."""
+    src = _abs(path)
+    resolved = effects.resolve_effect_preset(preset, at=at, dur=dur)
+    info = ff.probe(src)["video"]
+    if not info:
+        raise ValueError(f"No video stream in {src}")
+    out = str(Path(output_path).expanduser().resolve())
+    w, h = int(info["width"]), int(info["height"])
+    fps = max(1, round(float(info.get("fps") or 30)))
+    clip: dict[str, Any] = {"src": src}
+    if resolved["grade"]:
+        clip["grade"] = resolved["grade"]
+    if resolved["effects"]:
+        clip["effects"] = resolved["effects"]
+    edl = {
+        "output": {"path": out, "width": w, "height": h, "fps": fps, "fit": "cover"},
+        "clips": [clip],
+        "audio": {"keep_clip_audio": True},
+    }
+    proj = _project(project)
+    edl_path = _save(proj, f"edl_fx_{preset}", edl)
+    snapshot = json.loads(json.dumps(edl))
+    r = render.render(edl, proj / "work", preview=preview)
+    r["version"] = _add_version(snapshot, preview, f"apply_effect_preset {preset}", project)
+    return {"result": r, "edl_path": edl_path, "preset": preset, "applied": resolved}
+
+
+@mcp.tool()
+def join_with_transition(clips: list[str], output_path: str, transition: str = "fade",
+                         dur: float | None = None, width: int | None = None,
+                         height: int | None = None, fps: int | None = None,
+                         preview: bool = False, project: str | None = None) -> dict:
+    """Join two or more clips using a named local transition preset (flash, zoom, glitch, whip,
+    fade, slideleft, circleopen, pixelize, ...) in one call, without writing an EDL."""
+    if len(clips) < 2:
+        raise ValueError("join_with_transition requires at least 2 clips.")
+    srcs = [_abs(c) for c in clips]
+    tr = effects.resolve_transition_preset(transition, dur=dur)
+    info = ff.probe(srcs[0])["video"]
+    if not info:
+        raise ValueError(f"No video stream in {srcs[0]}")
+    w = int(width or info["width"])
+    h = int(height or info["height"])
+    out_fps = int(fps or max(1, round(float(info.get("fps") or 30))))
+    out = str(Path(output_path).expanduser().resolve())
+    edl_clips: list[dict[str, Any]] = [{"src": srcs[0]}]
+    for s in srcs[1:]:
+        edl_clips.append({"src": s, "transition": dict(tr)})
+    edl = {
+        "output": {"path": out, "width": w, "height": h, "fps": out_fps, "fit": "cover"},
+        "clips": edl_clips,
+        "audio": {"keep_clip_audio": True},
+    }
+    proj = _project(project)
+    edl_path = _save(proj, f"edl_tr_{transition}", edl)
+    snapshot = json.loads(json.dumps(edl))
+    r = render.render(edl, proj / "work", preview=preview)
+    r["version"] = _add_version(snapshot, preview, f"join_with_transition {transition}", project)
+    return {"result": r, "edl_path": edl_path, "transition": tr}
+
+
+@mcp.tool()
+def upscale_video(path: str, output_path: str, scale: int = 2,
+                  engine: str = "auto", sharpen: float = 0.5) -> dict:
+    """Upscale a video locally by 2x or 4x.
+    engine: 'auto' (uses free MIT realesrgan-ncnn-vulkan if installed on PATH, otherwise high-quality
+    ffmpeg Lanczos + unsharp), 'realesrgan' (require Real-ESRGAN AI upscaler), or 'ffmpeg'."""
+    if scale not in (2, 4):
+        raise ValueError(f"scale must be 2 or 4, got {scale!r}")
+    if engine not in ("auto", "ffmpeg", "realesrgan"):
+        raise ValueError(f"engine must be 'auto', 'ffmpeg', or 'realesrgan', got {engine!r}")
+    src = _abs(path)
+    out_p = Path(output_path).expanduser().resolve()
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    out = str(out_p)
+    probe = ff.probe(src)
+    vinfo = probe.get("video")
+    if not vinfo:
+        raise ValueError(f"No video stream in {src}")
+    w, h = int(vinfo["width"]), int(vinfo["height"])
+    realesrgan = shutil.which("realesrgan-ncnn-vulkan")
+    if engine == "realesrgan" and not realesrgan:
+        raise ValueError(
+            "realesrgan-ncnn-vulkan not found on PATH. Install the free MIT binary from "
+            "https://github.com/xinntao/Real-ESRGAN-ncnn-vulkan/releases or use engine='ffmpeg' / engine='auto'."
+        )
+    use_ai = bool(realesrgan) and engine in ("auto", "realesrgan")
+    if use_ai:
+        fps_str = str(vinfo.get("fps") or 30)
+        work = Path(tempfile.mkdtemp(prefix="blade_upscale_"))
+        try:
+            in_dir = work / "in"
+            out_dir = work / "out"
+            in_dir.mkdir()
+            out_dir.mkdir()
+            ff.run(["-i", src, "-q:v", "2", str(in_dir / "frame_%06d.png")])
+            proc = subprocess.run(
+                [realesrgan, "-i", str(in_dir), "-o", str(out_dir), "-s", str(scale), "-n", "realesrgan-x4plus"],
+                capture_output=True, text=True,
+            )
+            if proc.returncode != 0:
+                raise RuntimeError(f"realesrgan-ncnn-vulkan failed: {(proc.stderr or proc.stdout)[-400:]}")
+            enc = ["-framerate", fps_str, "-i", str(out_dir / "frame_%06d.png")]
+            if probe.get("audio"):
+                enc += ["-i", src, "-map", "0:v:0", "-map", "1:a:0", "-c:a", "copy", "-shortest"]
+            else:
+                enc += ["-map", "0:v:0"]
+            enc += ["-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p", "-movflags", "+faststart", out]
+            ff.run(enc)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        used_engine = "realesrgan"
+        note = "Upscaled with local Real-ESRGAN AI (realesrgan-ncnn-vulkan)."
+    else:
+        sh = max(0.0, min(2.0, float(sharpen)))
+        vf = f"scale=iw*{scale}:ih*{scale}:flags=lanczos"
+        if sh > 0:
+            vf += f",unsharp=5:5:{sh:.2f}:5:5:0.0"
+        args = ["-i", src, "-vf", vf, "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p"]
+        if probe.get("audio"):
+            args += ["-c:a", "copy"]
+        else:
+            args += ["-an"]
+        args += ["-movflags", "+faststart", out]
+        ff.run(args)
+        used_engine = "ffmpeg_lanczos"
+        note = (
+            "Upscaled locally with ffmpeg Lanczos + unsharp. For neural AI upscaling, install "
+            "free MIT realesrgan-ncnn-vulkan on PATH and run with engine='auto'."
+        )
+    after = ff.probe(out)["video"]
+    return {
+        "output": out,
+        "engine": used_engine,
+        "scale": scale,
+        "before": [w, h],
+        "after": [int(after["width"]), int(after["height"])],
+        "note": note,
     }
 
 
