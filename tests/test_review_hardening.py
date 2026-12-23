@@ -233,3 +233,22 @@ def test_p1_extract_motion_empty_measurement_returns_empty_safely(tmp_path, monk
     monkeypatch.setattr(camera, "measure", lambda *a, **k: empty)
     r = server.extract_motion(str(clip))
     assert r == {"keys": [], "moves": [], "duration": 0.0}
+
+
+def test_m6_streaming_read_and_memory_cap(tmp_path, monkeypatch):
+    from blade_editor import ff
+    clip = tmp_path / "clip.mp4"
+    subprocess.run(
+        ["ffmpeg", "-hide_banner", "-v", "error", "-y",
+         "-f", "lavfi", "-i", "testsrc2=s=160x120:r=10:d=1",
+         "-f", "lavfi", "-i", "sine=f=440:d=1",
+         "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", str(clip)],
+        check=True,
+    )
+    frames, fps = ff.read_gray_frames(clip, width=80, fps=10)
+    assert frames.ndim == 3 and len(frames) >= 8 and fps == 10
+    audio = ff.read_audio_mono(clip, sr=8000)
+    assert audio.dtype == np.float32 and len(audio) >= 7000
+    monkeypatch.setenv("BLADE_MAX_MEDIA_BYTES", "1024")
+    with pytest.raises(ff.FFError, match="BLADE_MAX_MEDIA_BYTES"):
+        ff.read_gray_frames(clip, width=80, fps=10)

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
+import tempfile
 from fractions import Fraction
 from pathlib import Path
 
@@ -93,9 +95,42 @@ def probe(path: str | Path) -> dict:
     return info
 
 
+def _max_media_bytes() -> int:
+    return int(os.environ.get("BLADE_MAX_MEDIA_BYTES", 512 * 1024 * 1024))
+
+
+def _stream_raw(args: list[str], chunk_bytes: int = 1024 * 1024) -> bytearray:
+    """Stream raw bytes from an ffmpeg command in fixed chunks into a single mutable bytearray
+    (avoids holding both a full stdout bytes object and a numpy copy, and enforces BLADE_MAX_MEDIA_BYTES)."""
+    limit = _max_media_bytes()
+    buf = bytearray()
+    with tempfile.TemporaryFile() as err_file:
+        proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=err_file)
+        try:
+            assert proc.stdout is not None
+            while True:
+                chunk = proc.stdout.read(chunk_bytes)
+                if not chunk:
+                    break
+                if len(buf) + len(chunk) > limit:
+                    proc.kill()
+                    raise FFError(f"Streamed ffmpeg output exceeded BLADE_MAX_MEDIA_BYTES "
+                                  f"({limit // (1024 * 1024)} MB). Lower fps/width/sr or analyze a shorter window.")
+                buf.extend(chunk)
+            rc = proc.wait()
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        if rc != 0:
+            err_file.seek(0)
+            raise FFError(err_file.read().decode(errors="replace")[-2000:])
+    return buf
+
+
 def read_gray_frames(path: str | Path, width: int = 160, fps: float | None = None,
                      start: float = 0.0, duration: float | None = None) -> tuple[np.ndarray, float]:
-    """Decode a video to small grayscale frames. Return (frames[N,H,W] uint8, fps)."""
+    """Decode a video to small grayscale frames via chunked streaming. Return (frames[N,H,W] uint8, fps)."""
     info = probe(path)
     if not info["video"]:
         raise FFError("The file has no video stream.")
@@ -111,18 +146,16 @@ def read_gray_frames(path: str | Path, width: int = 160, fps: float | None = Non
         args += ["-t", f"{duration:.3f}"]
     args += ["-vf", f"fps={use_fps},scale={width}:{height}:flags=area,format=gray",
              "-f", "rawvideo", "-"]
-    proc = subprocess.run(args, capture_output=True)
-    if proc.returncode != 0:
-        raise FFError(proc.stderr.decode(errors="replace")[-2000:])
+    raw = _stream_raw(args)
     frame_size = width * height
-    n = len(proc.stdout) // frame_size
-    frames = np.frombuffer(proc.stdout[: n * frame_size], dtype=np.uint8).reshape(n, height, width)
+    n = len(raw) // frame_size
+    frames = np.frombuffer(raw, dtype=np.uint8, count=n * frame_size).reshape(n, height, width)
     return frames, use_fps
 
 
 def read_audio_mono(path: str | Path, sr: int = 22050, start: float = 0.0,
                     duration: float | None = None) -> np.ndarray:
-    """Decode audio to a mono float32 array. Return an empty array when no audio exists."""
+    """Decode audio to a mono float32 array via chunked streaming. Return empty array when no audio exists."""
     info = probe(path)
     if not info["audio"]:
         return np.zeros(0, dtype=np.float32)
@@ -133,10 +166,9 @@ def read_audio_mono(path: str | Path, sr: int = 22050, start: float = 0.0,
     if duration:
         args += ["-t", f"{duration:.3f}"]
     args += ["-vn", "-ac", "1", "-ar", str(sr), "-f", "f32le", "-"]
-    proc = subprocess.run(args, capture_output=True)
-    if proc.returncode != 0:
-        raise FFError(proc.stderr.decode(errors="replace")[-2000:])
-    return np.frombuffer(proc.stdout, dtype=np.float32).copy()
+    raw = _stream_raw(args)
+    n = len(raw) // 4
+    return np.frombuffer(raw, dtype=np.float32, count=n)
 
 
 def extract_frame(path: str | Path, t: float, out: str | Path, width: int = 480) -> Path:
