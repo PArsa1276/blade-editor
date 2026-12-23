@@ -119,3 +119,74 @@ def test_l4_missing_texts_file_raises_value_error(tmp_path):
             "clips": [{"src": "color:#000000", "duration": 0.5}],
             "texts": [str(tmp_path / "does_not_exist.json")],
         })
+
+
+def test_r1_subject_cutout_allows_alpha_color_not_treated_as_path(tmp_path, monkeypatch):
+    from blade_editor import subject
+    seen = {}
+    def fake_cutout(src, out, bg, *a, **k):
+        seen["bg"] = bg
+        return {"output": out, "background": bg}
+    monkeypatch.setattr(subject, "cutout", fake_cutout)
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(b"0")
+    r = server.subject_cutout(str(clip), str(tmp_path / "out.mp4"), background="red@0.5")
+    assert seen["bg"] == "red@0.5"
+    assert r["background"] == "red@0.5"
+
+
+def test_p1_extract_motion_empty_measurement_returns_empty_safely(tmp_path, monkeypatch):
+    import numpy as np
+    from blade_editor import camera
+    clip = tmp_path / "tiny.mp4"
+    clip.write_bytes(b"0")
+    empty = {"t": np.zeros(0), "x": np.zeros(0), "y": np.zeros(0), "rot": np.zeros(0), "zoom": np.zeros(0), "fps": 30.0}
+    monkeypatch.setattr(camera, "measure", lambda *a, **k: empty)
+    r = server.extract_motion(str(clip))
+    assert r == {"keys": [], "moves": [], "duration": 0.0}
+
+
+def test_o1_allowed_roots_enforced(tmp_path, monkeypatch):
+    allowed = tmp_path / "allowed"
+    outside = tmp_path / "outside"
+    allowed.mkdir()
+    outside.mkdir()
+    ok_file = allowed / "ok.mp4"
+    bad_file = outside / "secret.mp4"
+    ok_file.write_bytes(b"1")
+    bad_file.write_bytes(b"2")
+    monkeypatch.setenv("BLADE_ALLOWED_ROOTS", str(allowed))
+    assert server._abs(str(ok_file)) == str(ok_file.resolve())
+    with pytest.raises(ValueError, match="BLADE_ALLOWED_ROOTS"):
+        server._abs(str(bad_file))
+
+
+def test_o4_cube_lut_path_escapes_single_quotes():
+    from blade_editor import effects
+    out = effects.grade("/tmp/user's_lut.cube")
+    assert out == ["lut3d=file='/tmp/user\\'s_lut.cube'"]
+
+
+def test_score_windows_rejects_static_white_title_cards():
+    from blade_editor import autoedit
+    analysis = {
+        "file": {"duration": 10.0},
+        "shots": [
+            {"start": 0.0, "end": 4.0, "duration": 4.0},  # white static title card
+            {"start": 4.0, "end": 9.0, "duration": 5.0},  # real moving action
+        ],
+        "per_second": [
+            {"activity": 0.2, "camera_speed": 0.0, "brightness": 245.0},
+            {"activity": 0.1, "camera_speed": 0.0, "brightness": 248.0},
+            {"activity": 0.1, "camera_speed": 0.0, "brightness": 246.0},
+            {"activity": 0.2, "camera_speed": 0.0, "brightness": 244.0},
+            {"activity": 14.0, "camera_speed": 2.0, "brightness": 120.0},
+            {"activity": 16.0, "camera_speed": 2.5, "brightness": 115.0},
+            {"activity": 15.0, "camera_speed": 1.8, "brightness": 125.0},
+            {"activity": 12.0, "camera_speed": 1.5, "brightness": 118.0},
+            {"activity": 13.0, "camera_speed": 2.1, "brightness": 122.0},
+            {"activity": 11.0, "camera_speed": 1.4, "brightness": 119.0},
+        ],
+    }
+    wins = autoedit._score_windows(analysis, length=1.5)
+    assert wins and all(t >= 4.0 for t, _, _ in wins), f"Title card leaked into windows: {wins}"

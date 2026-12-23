@@ -159,12 +159,13 @@ def style_from_reference(ref_path: str) -> dict:
 def _score_windows(src_analysis: dict, length: float,
                    moving: tuple[np.ndarray, float] | None = None) -> list[tuple[float, float, float]]:
     """(start, score, moving) for candidate windows that do not cross a cut in the source.
-    moving: share of the window's frames whose camera moves in the OUTPUT crop
-    (analyze.output_camera_moving), or 0 when it was not measured."""
+    Filters out static/frozen frames, blank screens and bright white title cards whenever real
+    moving footage is available, so camera-motion balancing never seeks out title cards."""
     per = src_analysis["per_second"]
     dur = src_analysis["file"]["duration"]
     shots = src_analysis["shots"]
-    out = []
+    clean: list[tuple[float, float, float]] = []
+    fallback: list[tuple[float, float, float]] = []
     for sh in shots:
         if sh["duration"] < length + 0.1:
             continue
@@ -174,14 +175,17 @@ def _score_windows(src_analysis: dict, length: float,
             act = float(np.mean([p["activity"] for p in secs]))
             cam = float(np.mean([p["camera_speed"] for p in secs]))
             bright = float(np.mean([p["brightness"] for p in secs]))
-            penalty = 4.0 if bright < 25 or bright > 235 else 0.0
+            is_junk = bright < 28 or bright > 218 or act < 1.2
+            penalty = (12.0 if bright < 28 or bright > 218 else 0.0) + (8.0 if act < 1.2 else 0.0)
             mv = 0.0
             if moving is not None:
                 fr, mfps = moving
                 part = fr[int(t * mfps): int((t + length) * mfps)]
                 mv = float(part.mean()) if len(part) else 0.0
-            out.append((round(t, 3), act + 0.5 * cam - penalty, mv))
+            row = (round(t, 3), act + 0.5 * cam - penalty, mv)
+            (fallback if is_junk else clean).append(row)
             t += max(0.25, length / 2)
+    out = clean or fallback
     if not out and dur >= length:
         out.append((max(0.0, (dur - length) / 2), 0.0, 0.0))
     return out

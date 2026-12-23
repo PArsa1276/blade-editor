@@ -163,11 +163,10 @@ cp -r skill/* ~/.claude/skills/
 ```
 Claude Desktop (`claude_desktop_config.json`): `{ "mcpServers": { "blade-editor": { "command": "blade-editor" } } }`
 
-## Limits
+## Limits & Security
 
-- Blade Editor edits your footage; it makes new scenes only through Google Flow (optional).
-- Complex After Effects work (masks, tracked 3D text, particles) is not copied exactly; the edit
-  gets close with rhythm, flashes, shake, zooms, colour, speed and text, plus Kinetograph graphics.
+- Blade Editor edits your footage locally and reads local media paths passed to its MCP tools; run it only on trusted projects, or set `BLADE_ALLOWED_ROOTS` (path-separated directories) to restrict file access to specific folders.
+- Complex After Effects work (masks, tracked 3D text, particles) is not copied exactly; the edit gets close with rhythm, flashes, shake, zooms, glow, film burn, colour, speed and text, plus Kinetograph graphics.
 - Automating the Google Flow website may be against Google's terms; use that part at your own risk.
 
 ## Report a problem (beta)

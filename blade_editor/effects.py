@@ -235,7 +235,8 @@ def grade(name: str | dict | None) -> list[str]:
             out.append(f"lutrgb=r='clip(val+{d:.1f},0,255)':b='clip(val-{d:.1f},0,255)'")
         return out
     if name.lower().endswith(".cube"):
-        return [f"lut3d=file='{name.replace(chr(92), '/').replace(':', chr(92) + ':')}'"]
+        esc = name.replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+        return [f"lut3d=file='{esc}'"]
     if name not in GRADES:
         raise ValueError(f"Unknown grade '{name}'. Use one of: {', '.join(GRADES)}")
     g = GRADES[name]

@@ -155,9 +155,15 @@ def _abs(path: str) -> str:
     p = Path(path).expanduser()
     if not p.is_absolute():
         p = Path.cwd() / p
-    if not p.exists():
+    resolved = p.resolve()
+    raw_roots = os.environ.get("BLADE_ALLOWED_ROOTS", "").strip()
+    if raw_roots:
+        roots = [Path(r).expanduser().resolve() for r in raw_roots.split(os.pathsep) if r.strip()]
+        if roots and not any(resolved.is_relative_to(r) for r in roots):
+            raise ValueError(f"Path outside BLADE_ALLOWED_ROOTS: {resolved}")
+    if not resolved.exists():
         raise ValueError(f"File not found: {p}")
-    return str(p.resolve())
+    return str(resolved)
 
 
 def _save(project: Path, stem: str, data: Any) -> str:
@@ -171,9 +177,17 @@ def _save(project: Path, stem: str, data: Any) -> str:
 
 def _prune_old(directory: Path, pattern: str, keep: int = 20) -> None:
     """Keep only the N newest auxiliary files matching `pattern` so project dirs do not grow unbounded."""
-    files = sorted(directory.glob(pattern), key=lambda p: p.stat().st_mtime, reverse=True)
+    def _mtime(p: Path) -> float:
+        try:
+            return p.stat().st_mtime
+        except OSError:
+            return 0.0
+    files = sorted(directory.glob(pattern), key=_mtime, reverse=True)
     for old in files[keep:]:
-        old.unlink(missing_ok=True)
+        try:
+            old.unlink(missing_ok=True)
+        except OSError:
+            continue
 
 
 GUIDE = Path(__file__).with_name("GUIDE.md")
@@ -372,8 +386,10 @@ def extract_motion(path: str, start: float = 0.0, end: float | None = None, max_
     zoom, shake). Put the keys in a clip effect {"type": "camera", "keys": ...} to copy the move
     onto any clip (key times are from the shot start)."""
     m = camera.measure(_abs(path), start, end)
-    dur = round(float(m["t"][-1]), 3) if len(m["t"]) else 0.0
-    return {"keys": camera.keyframes(m, max_keys), "moves": camera.describe(m), "duration": dur}
+    if not len(m["t"]):
+        return {"keys": [], "moves": [], "duration": 0.0}
+    return {"keys": camera.keyframes(m, max_keys), "moves": camera.describe(m),
+            "duration": round(float(m["t"][-1]), 3)}
 
 
 @mcp.tool()
@@ -720,10 +736,9 @@ def subject_cutout(path: str, output_path: str, background: str = "transparent",
     that always stay (e.g. a desk in front of the speaker: [[0, 0.78, 1, 1]]) or always go.
     For text behind the subject use texts[].behind_subject instead."""
     from . import subject
-    is_path_like = any(ch in background for ch in ("/", "\\", ".")) and not background.startswith("#")
-    if background in ("transparent", "blur"):
+    if background in ("transparent", "blur") or render._COLOR_RE.fullmatch(background):
         bg = background
-    elif is_path_like or Path(background).expanduser().exists():
+    elif any(ch in background for ch in ("/", "\\", ".")) or Path(background).expanduser().exists():
         bg = _abs(background)
     else:
         bg = background
