@@ -82,7 +82,9 @@ Complete beginners: follow [INSTALL.md](INSTALL.md) (English) or [INSTALL_FA.md]
 ### ✂️ Edit
 | Tool | What it does |
 |---|---|
-| `auto_edit` | Beat-synced edit in one call, in a preset style (`hype`, `phonk`, `cinematic`, `smooth`, `glitch`, `velocity`) or in the style of a reference video |
+| `auto_edit` | Beat-synced edit in one call, using any preset (`hype`, `phonk`, `cinematic`, `smooth`, `glitch`, `velocity`), any of the 12 built-in recipe names (`beat_sync_flash`, `velocity_edit`, `aura_edit`, `sport_highlight`, …), a learned recipe, or a reference video path |
+| `styles` | Lists all named styles accepted by `auto_edit` (built-in presets, built-in recipes, and user recipes from `learn_edit`) |
+| `edit_from_reference` | One-step reference-to-edit: measures a reference video once and builds a beat-synced edit from your clips and music, returning the rendered output, EDL, measured style, and reference summary |
 | `render_edl` | Full control with a JSON edit list; preview at half size first; unchanged clips are cached, so changes render fast |
 | `speech_segments` | Finds the parts with speech for jump cuts (pause removal) |
 | `snap_cuts` | Moves clip in/out times to the real pause in the sound (transcript word times are loose: a cut on them keeps the first sound of the next sentence) |

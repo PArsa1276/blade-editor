@@ -260,6 +260,7 @@ def capabilities() -> dict:
         "text_anims": list(text.ANIMS),
         "sfx_kinds": sfx.kinds(),
         "auto_edit_presets": autoedit.PRESETS,
+        "auto_edit_styles": styles(),
         "captions_available": captions.available(),
     }
 
@@ -496,21 +497,55 @@ def learn_edit(reference_path: str, name: str, tags: str = "", notes: str = "",
 
 
 @mcp.tool()
+def styles() -> dict:
+    """List every named style accepted by auto_edit: built-in presets, built-in recipes,
+    and the user's saved recipes from learn_edit."""
+    return {
+        "presets": list(autoedit.PRESETS),
+        "recipes": [
+            {
+                "name": r["name"],
+                "idea": r["idea"],
+                "grade": r["style"]["grade"],
+                "cut_every": r["style"]["cut_every"],
+            }
+            for r in recipes.RECIPES
+        ],
+        "user": [r["name"] for r in recipes.user_recipes() if r.get("style")],
+    }
+
+
+@mcp.tool()
 def auto_edit(sources: list[str], music: str, output_path: str,
               style: str | dict = "hype", duration: float | None = None, music_start: float = 0.0,
               width: int = 1080, height: int = 1920, fps: int = 30, title: str | None = None,
               keep_order: bool = False, seed: int = 7, preview: bool = False,
               project: str | None = None) -> dict:
     """Make a beat-synced edit from your clips and a music track in one call.
-    style: a preset name (hype, phonk, cinematic, smooth, glitch, velocity), a recipe saved with learn_edit,
-    a style dict from style_from_reference, or a path to a reference video. The EDL is saved so you
-    can change it and call render_edl again."""
+    style: a preset name (hype, phonk, cinematic, smooth, glitch, velocity), a built-in recipe name
+    (see styles()), a recipe saved with learn_edit, a style dict from style_from_reference, or a
+    path to a reference video. The EDL is saved so you can change it and call render_edl again."""
     src = [_abs(s) for s in sources]
-    saved = {r["name"]: r for r in recipes.user_recipes() if r.get("style")}
-    if isinstance(style, str) and style in saved:
-        style = saved[style]["style"]
-    elif isinstance(style, str) and style not in autoedit.PRESETS:
-        style = autoedit.style_from_reference(_abs(style))["style"]
+    style_label = style if isinstance(style, str) else "style"
+    if isinstance(style, str):
+        saved = {r["name"]: r for r in recipes.user_recipes() if r.get("style")}
+        builtin = {r["name"]: r for r in recipes.RECIPES if r.get("style")}
+        if style in saved:
+            style = saved[style]["style"]
+        elif style in builtin:
+            style = builtin[style]["style"]
+        elif style in autoedit.PRESETS:
+            pass
+        elif Path(style).expanduser().exists():
+            style = autoedit.style_from_reference(_abs(style))["style"]
+        else:
+            allowed = list(autoedit.PRESETS) + [r["name"] for r in recipes.RECIPES]
+            if saved:
+                allowed += [n for n in saved if n not in allowed]
+            raise ValueError(
+                f"Unknown style {style!r} (and not an existing reference video). "
+                f"Allowed styles: {', '.join(allowed)}"
+            )
     out = str(Path(output_path).expanduser().resolve())
     edl = autoedit.build_edl(src, _abs(music), out, style, duration, music_start, width, height, fps,
                              title, seed, keep_order)
@@ -519,9 +554,36 @@ def auto_edit(sources: list[str], music: str, output_path: str,
     edl_path = _save(proj, "edl_auto", edl)
     snapshot = json.loads(json.dumps(edl))
     r = render.render(edl, proj / "work", preview=preview)
-    r["version"] = _add_version(snapshot, preview, f"auto_edit {style if isinstance(style, str) else 'style'}",
+    r["version"] = _add_version(snapshot, preview, f"auto_edit {style_label}",
                                 project)
     return {"result": r, "edl_path": edl_path, "meta": meta}
+
+
+@mcp.tool()
+def edit_from_reference(reference_path: str, sources: list[str], music: str,
+                        output_path: str, duration: float | None = None,
+                        preview: bool = False, project: str | None = None) -> dict:
+    """Measure a reference edit once and build a beat-synced edit from your clips and music
+    in a single call. Returns the auto_edit result plus the measured style and reference_summary."""
+    ref = autoedit.style_from_reference(_abs(reference_path))
+    style = ref["style"]
+    src = [_abs(s) for s in sources]
+    out = str(Path(output_path).expanduser().resolve())
+    edl = autoedit.build_edl(src, _abs(music), out, style, duration)
+    proj = _project(project)
+    meta = edl.pop("_meta")
+    edl_path = _save(proj, "edl_auto", edl)
+    snapshot = json.loads(json.dumps(edl))
+    r = render.render(edl, proj / "work", preview=preview)
+    r["version"] = _add_version(snapshot, preview, f"edit_from_reference {Path(reference_path).name}",
+                                project)
+    return {
+        "result": r,
+        "edl_path": edl_path,
+        "meta": meta,
+        "style": style,
+        "reference_summary": ref["reference_analysis"]["summary"],
+    }
 
 
 def _versions_dir(output_path: str, project: str | None) -> Path:
