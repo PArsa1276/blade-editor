@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -16,50 +17,59 @@ import anyio
 from mcp.server.mcpserver import Context, Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from . import __build__, __version__, analyze, audio, autoedit, camera, captions, effects, ff, flow, motion, prompts, qa, recipes, remake, render, sfx, shorts, text
+from . import __build__, __version__, analyze, audio, autoedit, camera, captions, director, effects, ff, flow, motion, prompts, qa, recipes, remake, render, sfx, shorts, text
 
 HOME = Path(os.environ.get("BLADE_HOME", Path.home() / "blade_projects")).expanduser()
 
 INSTRUCTIONS = """\
-Blade Editor edits video locally with ffmpeg. Free, no credit limits.
+Blade Editor edits video locally with ffmpeg. Free, no credit limits, no watermark.
 
-FIRST: call `start_here` once per conversation. If first_use=true, ask the user (in their
-language) if they want the short guide; if yes, call `guide` and translate it fully.
-
-IDEAS: for a creative edit, call `edit_ideas` with the user's request first and build on the best
-recipe (structure, rhythm, the "wow" trick) - adapted to the footage and the user's words. Read
-the 1-3 `edit_playbook` sections the job needs, and its checklist before the final render.
-Every render is a version: "go back" -> edl_versions + restore_version.
-LONG VIDEO -> SHORTS: transcript first, then find_highlights; pick by meaning (complete idea,
-hook in 3 s, payoff), then make_shorts.
-`learn_edit` saves a reference the user likes as a new recipe.
+BEGINNER-FIRST RULE (FIRST-TRY SUCCESS):
+Users may be complete beginners who only say "edit this folder", "make it viral", or "copy this
+reference". Never dump technical jargon (EDL, LUFS, keyframes, ffmpeg) or ask technical questions.
+1. Call `start_here` once per conversation.
+2. If the user points to a folder (or the current folder) without listing files, call
+   `inspect_folder` FIRST to classify every video, reference, music track, photo, logo and LUT and
+   get the recommended workflow immediately.
+3. Choose the fastest winning path:
+   - Reference video + user footage -> `auto_edit(sources, music, output, style=<ref_path>)`
+     (clones shot rhythm, flashes, camera movement share, per-shot colour, transitions, and SFX),
+     then refine with `reference_breakdown` camera keys or `motion_template` if needed.
+   - Reference video + NO footage -> `remake_plan` -> Google Flow (`flow_generate_image` refs +
+     `flow_generate_video` with `video_prompt`, ask before spending credits) -> `remake_assemble`.
+   - Talking-head / YouTube / Reels / UGC video -> `talking_edit` (cleans voice to -14 LUFS,
+     removes pauses with acoustic `snap_cuts`, adds alternating punch-in zooms, studio grade,
+     hook title, ducked music, and karaoke captions in ONE call).
+   - Long video (>= 90s) -> several shorts -> `transcribe` + `fix_transcript` -> `find_highlights`
+     -> `make_shorts`.
+   - Action / travel / product / aesthetic clips + music -> `auto_edit` with one of the 14 presets
+     (`preset_catalog`: hype, velocity, aura, phonk, cinematic, travel, smooth, glitch, retro_vhs,
+     sport, product_ad, anime, aesthetic, before_after) — includes automatic drop detection, energy
+     curve, and pro SFX layering!
+4. For custom creative edits, call `edit_ideas` and read the 1-3 `edit_playbook` sections needed
+   (always `checklist` before the final render). Every render is a version (`edl_versions`,
+   `restore_version`). `learn_edit` saves any reference as a reusable preset.
 
 DECIDE BEFORE THE FIRST RENDER: run `reference_breakdown` (when there is a reference) and
 `view_frames` on the reference and sources. Map each part to a tool: camera moves -> `camera`
 effect with the breakdown's keys (or `camera_preset`); 3D turns, designed titles/graphics ->
 `motion_graphic` (Kinetograph); hook titles, name tags, numbers, CTAs -> `motion_template`
-(transparent overlay; rules in the blade-motion skill); missing shots -> Google Flow: keyframe images first (`flow_generate_image`, same references for every
-shot), then video from them (`first_frame`/`last_frame`, prompt with `video_prompt`); ask before
-spending credits); NO footage at all ("make one like this reference") -> `remake_plan` (fewest
-Flow clips, measured camera per shot) -> Flow -> `remake_assemble`;
-beats -> clip in/out on beats or `auto_edit`. Tell the user briefly what will match exactly,
-approximately, or not at all - then make ONE complete, standard edit (no half versions).
+(transparent overlay; rules in `blade-motion`); text behind person -> `texts[].behind_subject`;
+missing shots -> Google Flow (dry run first, ask before spending). Tell the user briefly in plain
+language what you will make — then deliver ONE complete, polished edit (no weak half-versions).
 
-TRUST MEASUREMENTS: cuts from `analyze_video` are measured; check doubts once with
-`verify_cuts`, re-run at most once with `sensitivity`. Repeated analysis of a file is refused
-(`limit_reached`): accept the earlier result. At most 2 previews and 2 revision rounds.
+TRUST MEASUREMENTS: cuts from `analyze_video` are measured; check doubts once with `verify_cuts`,
+re-run at most once with `sensitivity`. Repeated analysis of a file is refused (`limit_reached`):
+accept the earlier result. At most 2 previews and 2 revision rounds.
 
 CAPTIONS (3 steps, never skip step 2). Before the first transcription, if `speech_models` shows
-no saved choice, show the user its choices (and models found on their computer) and ask which to
-use; then pass it with remember=true. `transcribe` (set language; put spoken names/topic words in
-`prompt`) -> read every `review` line and correct misheard words, names, spelling and
-punctuation with `fix_transcript` (only changed lines; keep the spoken words, do not summarise)
+no saved choice, show the user its choices and ask which to use (`remember=true`). `transcribe`
+-> review every line and fix misheard words/names/Persian spelling with `fix_transcript`
 -> `make_caption_texts(transcript_path, keep=<jump-cut pairs>)` -> put its texts_file in `texts`.
 
-Loop: preview with render_edl(preview=true) -> view_frames -> final -> quality_check (+
-compare_videos with a reference). Times are seconds; clip effect times are from the clip start;
+Loop: preview with `render_edl(preview=true)` -> `view_frames` -> final -> `quality_check` (+
+`compare_videos` with a reference). Times are seconds; clip effect times are from clip start;
 texts/sfx/overlays/global_effects use output time. Persian/Arabic text and colour emoji work.
-Skills blade-edit, blade-spec and blade-ponytail give the full rules when installed.
 """
 
 mcp = MCPServer("blade-editor", instructions=INSTRUCTIONS, version=__version__)
@@ -145,15 +155,39 @@ def _abs(path: str) -> str:
     p = Path(path).expanduser()
     if not p.is_absolute():
         p = Path.cwd() / p
-    if not p.exists():
+    resolved = p.resolve()
+    raw_roots = os.environ.get("BLADE_ALLOWED_ROOTS", "").strip()
+    if raw_roots:
+        roots = [Path(r).expanduser().resolve() for r in raw_roots.split(os.pathsep) if r.strip()]
+        if roots and not any(resolved.is_relative_to(r) for r in roots):
+            raise ValueError(f"Path outside BLADE_ALLOWED_ROOTS: {resolved}")
+    if not resolved.exists():
         raise ValueError(f"File not found: {p}")
-    return str(p.resolve())
+    return str(resolved)
 
 
 def _save(project: Path, stem: str, data: Any) -> str:
-    out = project / f"{stem}_{time.strftime('%Y%m%d_%H%M%S')}.json"
-    out.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    ns = time.time_ns() % 1_000_000
+    out = project / f"{stem}_{time.strftime('%Y%m%d_%H%M%S')}_{ns:06d}.json"
+    tmp = out.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(out)
     return str(out)
+
+
+def _prune_old(directory: Path, pattern: str, keep: int = 20) -> None:
+    """Keep only the N newest auxiliary files matching `pattern` so project dirs do not grow unbounded."""
+    def _mtime(p: Path) -> float:
+        try:
+            return p.stat().st_mtime
+        except OSError:
+            return 0.0
+    files = sorted(directory.glob(pattern), key=_mtime, reverse=True)
+    for old in files[keep:]:
+        try:
+            old.unlink(missing_ok=True)
+        except OSError:
+            continue
 
 
 GUIDE = Path(__file__).with_name("GUIDE.md")
@@ -251,7 +285,8 @@ def probe_media(path: str) -> dict:
     return ff.probe(_abs(path))
 
 
-_CALLS: dict[tuple[str, str], int] = {}
+_CALLS: dict[tuple[str, str, Any], int] = {}
+_CALLS_LOCK = threading.Lock()
 LIMITS = {"analyze_video": 2, "verify_cuts": 1, "reference_breakdown": 2}
 
 
@@ -259,15 +294,17 @@ def _budget(tool: str, path: str, force: bool = False) -> dict | None:
     """Hard cap on repeated checks of the same file, so a doubt can never become a loop.
     The file's size and change time are part of the key: a file that was rendered again counts
     as a new file. force=True (the user asked for a new measurement) skips the cap."""
-    f = Path(path).expanduser()
+    f = Path(path).expanduser().resolve()
     try:
         st = f.stat()
         stamp = (st.st_size, int(st.st_mtime))
     except OSError:
         stamp = None
     key = (tool, str(f), stamp)
-    _CALLS[key] = _CALLS.get(key, 0) + 1
-    if _CALLS[key] > LIMITS[tool] and not force:
+    with _CALLS_LOCK:
+        _CALLS[key] = _CALLS.get(key, 0) + 1
+        count = _CALLS[key]
+    if count > LIMITS[tool] and not force:
         return {"limit_reached": True,
                 "message": f"{tool} already ran {LIMITS[tool]}x on this file (unchanged) in this chat. Use the "
                            "earlier result as final; do not check it again. Tell the user any doubt. "
@@ -336,8 +373,9 @@ def verify_cuts(path: str, cuts: list[float], project: str | None = None) -> lis
     sheet = PILImage.new("RGB", (cols * tw, -(-len(tiles) // cols) * th), (0, 0, 0))
     for i, t in enumerate(tiles):
         sheet.paste(t, ((i % cols) * tw, (i // cols) * th))
-    out = proj / f"verify_cuts_{int(time.time())}.jpg"
+    out = proj / f"verify_cuts_{int(time.time() * 1000)}.jpg"
     sheet.save(out, quality=80)
+    _prune_old(proj, "verify_cuts_*.jpg", keep=20)
     return [Image(path=str(out)), json.dumps({"cuts": cuts[:24], "image": str(out)})]
 
 
@@ -348,6 +386,8 @@ def extract_motion(path: str, start: float = 0.0, end: float | None = None, max_
     zoom, shake). Put the keys in a clip effect {"type": "camera", "keys": ...} to copy the move
     onto any clip (key times are from the shot start)."""
     m = camera.measure(_abs(path), start, end)
+    if not len(m["t"]):
+        return {"keys": [], "moves": [], "duration": 0.0}
     return {"keys": camera.keyframes(m, max_keys), "moves": camera.describe(m),
             "duration": round(float(m["t"][-1]), 3)}
 
@@ -409,8 +449,10 @@ def view_frames(path: str, start: float = 0.0, end: float | None = None, count: 
     """Show frames of a video as one contact-sheet image so you can SEE the content.
     Each tile is labelled with its index, time and frame number. Use `every` for a fixed step
     (for example 0.1 for a frame-by-frame read of a short part)."""
-    out = _project(project) / f"sheet_{Path(path).stem}_{int(time.time() * 1000)}.jpg"
+    proj = _project(project)
+    out = proj / f"sheet_{Path(path).stem}_{int(time.time() * 1000)}.jpg"
     r = analyze.contact_sheet(_abs(path), str(out), start, end, every, count, cols, thumb_width)
+    _prune_old(proj, "sheet_*.jpg", keep=25)
     return [Image(path=r["image"]), json.dumps({"times": r["times"], "image": r["image"]})]
 
 
@@ -469,15 +511,84 @@ def learn_edit(reference_path: str, name: str, tags: str = "", notes: str = "",
 
 
 @mcp.tool()
+def inspect_folder(folder: str = ".", check_bpm: bool = True) -> dict:
+    """Scan a folder of raw media files, classify every asset (reference video, talking-head,
+    B-roll clips, music with BPM, photos, logos, LUTs), and return the recommended one-shot
+    editing workflow. Call this FIRST when a user points to a folder or says 'edit these'."""
+    return director.inspect_folder(folder, check_bpm=check_bpm)
+
+
+@mcp.tool()
+def preset_catalog() -> dict:
+    """Browse Blade Editor's Katana-style preset catalog: 14 ready-to-run beat-synced montage
+    presets for `auto_edit`, 4 talking-head styles for `talking_edit`, plus any user recipes
+    saved with `learn_edit`."""
+    descriptions = {
+        "hype": "Fast 1-beat cuts, zoom punches, flashes on downbeats, punchy look, drop strobe & impact SFX",
+        "velocity": "Viral speed ramps (fast -> optical-flow slow-mo on the beat -> fast) with flashes & swishes",
+        "aura": "Dark neon-noir aura edit: dreamy glow halation, vignette pulse, RGB split & sub-bass drops",
+        "phonk": "High-contrast B&W, heavy camera shake, flashes, glitch hits, vignette pulse & bass drops",
+        "cinematic": "Slow 4-beat storytelling, cinema-warm grade, subtle glow & grain, letterbox, smooth fades",
+        "travel": "Golden-hour travel/vlog reel with warm film-burn light-leak transitions & slow zooms",
+        "smooth": "Warm aesthetic 2-beat flow, gentle zooms, light punches and soft swishes",
+        "glitch": "Cyberpunk/tech/gaming look with glitch & RGB-split hits on every bar and digital SFX",
+        "retro_vhs": "Nostalgic Kodak film + VHS scanlines, film-burn transitions, camera shutter & tape-stop SFX",
+        "sport": "High-energy sports highlight: bleach-bypass look, speed-ramp peaks, shake, flash & boom SFX",
+        "product_ad": "Clean commercial studio look: crisp sharpening, zoom transitions, pop & whoosh SFX",
+        "anime": "Vibrant anime/action pop: glow halation, RGB split, fast 1-beat punches & drop strobe",
+        "aesthetic": "Dreamy soft lofi/fashion/food edit: faded look, subtle glow & grain, smooth dissolves",
+        "before_after": "Transformation reveal: calm faded 'before' -> riser -> bass-drop flash -> punchy 'after'",
+    }
+    return {
+        "montage_presets": {k: {"description": descriptions.get(k, ""), "config": v} for k, v in autoedit.PRESETS.items()},
+        "talking_styles": list(director._TALKING_STYLES),
+        "user_recipes": [{"name": r["name"], "idea": r.get("idea", ""), "tags": r.get("tags", "")}
+                         for r in recipes.user_recipes()],
+    }
+
+
+@mcp.tool()
+def talking_edit(path: str, output_path: str, style: str = "dynamic", music: str | None = None,
+                 music_volume: float = 0.22, title: str | None = None, transcript_path: str | None = None,
+                 clean_audio: bool = True, remove_pauses: bool = True, punch_zoom: bool = True,
+                 width: int = 1080, height: int = 1920, fps: int = 30, preview: bool = False,
+                 project: str | None = None) -> dict:
+    """One-call Premiere/CapCut talking-head auto-editor (YouTube, Reels, TikTok, UGC, podcasts):
+    cleans voice to -14 LUFS, removes silent pauses snapped to real acoustic silence, adds
+    alternating dynamic punch-in zooms to hide jump cuts, applies studio colour & sharpening,
+    optional hook title + pop SFX, ducked background music, and karaoke captions.
+    style: dynamic (default, energetic YouTube/Reels), clean (minimal), ugc (punchy + yellow captions),
+    cinematic (warm filmic)."""
+    src = _abs(path)
+    mus = _abs(music) if music else None
+    tr = _abs(transcript_path) if transcript_path else None
+    out = str(Path(output_path).expanduser().resolve())
+    proj = _project(project)
+    edl = director.build_talking_edl(
+        src, out, proj / "work", style=style, music=mus, music_volume=music_volume,
+        title=title, transcript_path=tr, clean_audio=clean_audio, remove_pauses=remove_pauses,
+        punch_zoom=punch_zoom, width=width, height=height, fps=fps,
+    )
+    meta = edl.pop("_meta")
+    edl_path = _save(proj, "edl_talking", edl)
+    snapshot = json.loads(json.dumps(edl))
+    r = render.render(edl, proj / "work", preview=preview)
+    r["version"] = _add_version(snapshot, preview, f"talking_edit {style}", project)
+    return {"result": r, "edl_path": edl_path, "meta": meta}
+
+
+@mcp.tool()
 def auto_edit(sources: list[str], music: str, output_path: str,
               style: str | dict = "hype", duration: float | None = None, music_start: float = 0.0,
               width: int = 1080, height: int = 1920, fps: int = 30, title: str | None = None,
-              keep_order: bool = False, seed: int = 7, preview: bool = False,
+              keep_order: bool = False, seed: int = 7, auto_sfx: bool = True, preview: bool = False,
               project: str | None = None) -> dict:
-    """Make a beat-synced edit from your clips and a music track in one call.
-    style: a preset name (hype, phonk, cinematic, smooth, glitch, velocity), a recipe saved with learn_edit,
-    a style dict from style_from_reference, or a path to a reference video. The EDL is saved so you
-    can change it and call render_edl again."""
+    """Make a beat-synced edit from your clips and a music track in one call, with automatic
+    drop detection, energy curve, and pro SFX layering.
+    style: any of the 14 built-in presets (hype, velocity, aura, phonk, cinematic, travel, smooth,
+    glitch, retro_vhs, sport, product_ad, anime, aesthetic, before_after), a recipe saved with
+    learn_edit, a style dict from style_from_reference, or a path to a reference video.
+    The EDL is saved so you can refine anything and call render_edl again."""
     src = [_abs(s) for s in sources]
     saved = {r["name"]: r for r in recipes.user_recipes() if r.get("style")}
     if isinstance(style, str) and style in saved:
@@ -486,7 +597,7 @@ def auto_edit(sources: list[str], music: str, output_path: str,
         style = autoedit.style_from_reference(_abs(style))["style"]
     out = str(Path(output_path).expanduser().resolve())
     edl = autoedit.build_edl(src, _abs(music), out, style, duration, music_start, width, height, fps,
-                             title, seed, keep_order)
+                             title, seed, keep_order, auto_sfx=auto_sfx)
     proj = _project(project)
     meta = edl.pop("_meta")
     edl_path = _save(proj, "edl_auto", edl)
@@ -505,7 +616,7 @@ def _versions_dir(output_path: str, project: str | None) -> Path:
 def _add_version(edl: dict, preview: bool, note: str, project: str | None) -> int:
     d = _versions_dir(edl["output"]["path"], project)
     d.mkdir(parents=True, exist_ok=True)
-    n = len(list(d.glob("v*.json"))) + 1
+    n = max((int(f.stem[1:]) for f in d.glob("v*.json") if f.stem[1:].isdigit()), default=0) + 1
     (d / f"v{n:03d}.json").write_text(json.dumps(
         {"version": n, "time": time.strftime("%Y-%m-%d %H:%M:%S"), "preview": preview, "note": note,
          "edl": edl}, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -625,8 +736,12 @@ def subject_cutout(path: str, output_path: str, background: str = "transparent",
     that always stay (e.g. a desk in front of the speaker: [[0, 0.78, 1, 1]]) or always go.
     For text behind the subject use texts[].behind_subject instead."""
     from . import subject
-    bg = background if background in ("transparent", "blur") or not Path(background).expanduser().exists() \
-        else _abs(background)
+    if background in ("transparent", "blur") or render._COLOR_RE.fullmatch(background):
+        bg = background
+    elif any(ch in background for ch in ("/", "\\", ".")) or Path(background).expanduser().exists():
+        bg = _abs(background)
+    else:
+        bg = background
     return subject.cutout(_abs(path), str(Path(output_path).expanduser().resolve()), bg, model, start, duration,
                           clean_edges, every, keep, remove)
 
@@ -683,8 +798,13 @@ def compare_videos(reference: str, output: str, count: int = 8, project: str | N
     sheet = PILImage.new("RGB", (max(a.width, b.width), a.height + b.height))
     sheet.paste(a, (0, 0))
     sheet.paste(b, (0, a.height))
+    a.close()
+    b.close()
+    for x in rows:
+        Path(x).unlink(missing_ok=True)
     path = proj / f"compare_{stamp}.jpg"
     sheet.save(path, quality=85)
+    _prune_old(proj, "compare_*.jpg", keep=20)
     keys = ("cuts_per_second", "median_shot_length", "flashes_per_second", "shake_share",
             "moving_camera_share", "cuts_on_beat_share", "mean_activity")
     sa = analyze.analyze_video(_abs(reference))["summary"]
@@ -742,7 +862,12 @@ def fix_transcript(transcript_path: str, fixes: dict[str, str]) -> dict:
     are re-aligned to the new words. Saves a new file; give its path to make_caption_texts."""
     src = Path(_abs(transcript_path))
     tr = captions.apply_fixes(json.loads(src.read_text(encoding="utf-8")), fixes)
-    out = src.with_name(src.stem.removesuffix("_fixed") + "_fixed.json")
+    base = re.sub(r"_fixed\d*$", "", src.stem)
+    out = src.with_name(f"{base}_fixed.json")
+    idx = 2
+    while out.exists() or out.resolve() == src.resolve():
+        out = src.with_name(f"{base}_fixed{idx}.json")
+        idx += 1
     out.write_text(json.dumps(tr, ensure_ascii=False, indent=1), encoding="utf-8")
     return {"transcript_path": str(out), "changed": len(fixes), "review": captions.review_text(tr)}
 

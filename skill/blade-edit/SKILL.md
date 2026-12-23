@@ -7,44 +7,72 @@ description: Edit videos with the Blade Editor MCP server (local, free ffmpeg ed
 
 Call `start_here` first. Use `blade-spec` for the workflow and `blade-ponytail` for the budget.
 
+## 0. Beginner-first rule (first-try success)
+
+Users may be complete beginners who only say "edit this folder", "make it viral", or "copy this
+reference". Speak in plain, friendly language (their language) — never dump jargon (EDL, LUFS,
+keyframes, ffmpeg) or ask technical questions.
+1. If they point to a folder (or don't list exact files), call `inspect_folder` FIRST. It
+   classifies every video, reference, talking-head clip, music track (with BPM), photo, logo and
+   LUT, and gives the recommended workflow.
+2. Pick the fastest winning lane immediately:
+   - **Reference + user clips**: `auto_edit(sources, music, output, style=<ref_path>)` (clones shot
+     rhythm, flashes, camera movement share, per-shot colour, transitions, and SFX), then refine
+     with `reference_breakdown` camera keys or `motion_template` if needed.
+   - **Reference + NO footage**: `remake_plan` -> Google Flow -> `remake_assemble`.
+   - **Talking-head / YouTube / Reels / UGC**: `talking_edit` (voice cleanup to -14 LUFS, acoustic
+     pause removal, alternating punch-in zooms, studio colour, hook title, ducked music, captions).
+   - **Clips + music**: `auto_edit` with the best of the 14 presets (`preset_catalog`: `hype`,
+     `velocity`, `aura`, `phonk`, `cinematic`, `travel`, `smooth`, `glitch`, `retro_vhs`, `sport`,
+     `product_ad`, `anime`, `aesthetic`, `before_after`) — includes automatic drop detection,
+     energy curve, and pro SFX layering!
+3. Only ask a question if a critical creative choice is truly missing (at most 1 short plain
+   question). Otherwise choose sensible defaults (9:16 1080x1920 30 fps for social, 16:9 for
+   YouTube) and deliver ONE complete, polished edit on the first try.
+
 ## 1. Decide BEFORE the first render (the gate)
 
 Never deliver half versions. Before any render:
-1. `reference_breakdown(ref)` (if there is a reference) and `view_frames` on the reference and on
-   every source (12 frames each; `every=0.1` only on the 1-2 seconds that matter).
-2. Make a table: each reference part -> the tool that rebuilds it (section 2) -> `native`,
-   `kinetograph`, `flow` or `not possible`.
-3. Tell the user in 3-6 lines what you will rebuild exactly, what only approximately, and what
-   not at all. Then do the full edit once, to the standard below. Do not ask for permission to
-   try; do not ship a "first try" you already know is weak.
+1. `inspect_folder` (when given a folder), `reference_breakdown(ref)` (if there is a reference)
+   and `view_frames` on the reference and on every source (12 frames each; `every=0.1` only on the
+   1-2 seconds that matter).
+2. Make a short internal map: each reference part -> the tool that rebuilds it (section 2) ->
+   `native`, `kinetograph`, `flow` or `not possible`.
+3. Tell the user in 3-5 plain lines what you will make (and any honest limits). Then do the full
+   edit once, to the standard below. Do not ship a weak "first try".
 
 ## 2. Which tool for what
 
 | The edit has | Use |
 |---|---|
-| Cuts on the music | `analyze_music` beats -> clip in/out on beats; or `auto_edit` |
-| Same rhythm/feel as a reference, fast | `auto_edit(style=<ref path>)`, then improve its EDL |
-| A camera move in a reference shot (sway left-right and back, whip, pan, rotation, zoom) | `reference_breakdown` gives `camera_keys` per shot -> clip effect `{"type":"camera","keys":...}`; for one shot `extract_motion` |
+| A folder of unsorted clips/music/photos | `inspect_folder` first -> auto-classifies everything and picks the workflow |
+| Browse viral styles / presets | `preset_catalog` (14 ready-to-run montage presets + 4 talking-head styles + saved recipes) |
+| Talking-head / YouTube / Reels / UGC in one call | `talking_edit` (cleans voice, removes pauses with `snap_cuts`, alternating punch-in zooms, studio grade, hook title, ducked music, captions) |
+| Cuts on the music + energy curve + auto SFX | `auto_edit` (14 presets: `hype`, `velocity`, `aura`, `phonk`, `cinematic`, `travel`, `smooth`, `glitch`, `retro_vhs`, `sport`, `product_ad`, `anime`, `aesthetic`, `before_after`) |
+| Same rhythm/feel/colour as a reference, fast | `auto_edit(style=<ref path>)`, then refine its saved EDL |
+| A camera move in a reference shot (sway, whip, pan, rotation, zoom) | `reference_breakdown` gives `camera_keys` per shot -> clip effect `{"type":"camera","keys":...}`; for one shot `extract_motion` |
 | A move you design (360 spin with stops, sway, whip, zoom pulse, tilt swing) | `camera_preset` -> `camera` effect |
 | A FAST SPIN noted by the breakdown | `camera_preset spin360_holds` / `tilt_swing` with the angles you see (measured angles are too low) |
 | Long video (podcast, live, vlog) -> several shorts | `transcribe` + `fix_transcript` -> `find_highlights(transcript_path)` -> choose by meaning, write titles -> `make_shorts` |
-| Text behind the person/object, cutout, background blur/replace | `texts[].behind_subject: true` (big bold title wider than the subject); `subject_cutout` (a person on a new background: `model="birefnet_lite"` for clean hair edges; `keep=[[0,0.78,1,1]]` keeps a desk; edges are cleaned of the old wall colour) |
+| Text behind the person/object, cutout, background blur/replace | `texts[].behind_subject: true` (big bold title wider than the subject); `subject_cutout` (`model="birefnet_lite"` for clean hair edges; `keep=[[0,0.78,1,1]]` keeps a desk) |
+| Dreamy halation/bloom, warm film burn, retro VHS, beat vignette pump | effects `glow`, `film_burn` (also a custom transition!), `vhs`, `vignette_pulse`, `sharpen` |
 | Light leak, sparks, a title card made on black | `overlays[]` with `blend: "screen"` (black is invisible), `fade_in`, `fade_out` |
 | Zoom to a face or object | `zoom` / `zoom_punch` with `anchor: [x, y]` |
-| Animated title, name tag, counter, kinetic words, follow/subscribe CTA | `motion_template` (title, lower_third, counter, kinetic_words, cta) -> `overlays`; rules in the `blade-motion` skill |
-| 3D turn, card flip, orbit, perspective, designed titles, shapes, Lottie, kinetic text | `motion_graphic` (Kinetograph; templates in `examples/`) |
-| Impact on a beat | effects `zoom_punch` + `flash` + sfx `hit` on downbeats |
+| Animated title, name tag, counter, kinetic words, follow/subscribe CTA | `motion_template` (`title`, `lower_third`, `counter`, `kinetic_words`, `cta`) -> `overlays`; rules in `blade-motion` |
+| 3D turn, card flip, orbit, perspective, designed titles, shapes, Lottie | `motion_graphic` (Kinetograph; templates in `examples/`) |
+| Impact on a beat / musical drop | effects `zoom_punch` + `flash` + `vignette_pulse` + sfx `riser` -> `bass_drop`/`hit`/`boom` |
 | Hand-held jitter | effect `shake` (to add) / clip `stabilize: true` (to remove) |
-| Slow motion in one moment | clip `ramp` |
-| Colour of the reference | `grade` (name or `.cube`) |
+| Slow motion in one moment | clip `ramp` (optical-flow `slowmo: "flow"` automatic in final renders) |
+| Colour of the reference or cinema look | `grade` (18 looks incl. `cinema_warm`, `neon_noir`, `film_kodak`, `bleach_bypass`, `golden_hour`, `anime_pop`, `clean_studio`, or `.cube` LUT) |
 | Glitch / RGB look | effects `glitch`, `rgb_split` |
-| Talking video | `clean_voice` first (quiet or noisy sound); `speech_segments` -> jump cuts; sentences chosen from the transcript: ALWAYS pass their in/out through `snap_cuts` (word times are loose); captions: `transcribe` -> review + `fix_transcript` -> `make_caption_texts(keep=...)`. Texts and overlays: take times from `timeline` in the render result |
+| Manual talking video control | `clean_voice` -> `speech_segments` / `snap_cuts` -> `transcribe` -> `fix_transcript` -> `make_caption_texts(keep=...)` |
+| Pro sound design | `make_sfx` (12 built-in: `whoosh`, `hit`, `riser`, `click`, `glitch`, `boom`, `swish`, `pop`, `bass_drop`, `camera_shutter`, `tape_stop`, `ding`) |
 | Logo, PiP, emoji sticker | `overlays` |
 | A shot the user does not have | `flow_generate_video` (dry run first; ask before confirm=true) |
 | Checking | preview `view_frames`, final `quality_check` + `compare_videos` |
 
-Combine: one shot can have `camera` + `zoom_punch` + `flash`; a Kinetograph title goes on top as an
-overlay; a Flow clip is just another `src`.
+Combine: one shot can have `camera` + `zoom_punch` + `flash` + `glow`; a Kinetograph title goes on
+top as an overlay; a Flow clip is just another `src`.
 
 ## 3. Trust the measurements (no loops)
 

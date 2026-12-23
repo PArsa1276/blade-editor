@@ -82,34 +82,33 @@ Complete beginners: follow [INSTALL.md](INSTALL.md) (English) or [INSTALL_FA.md]
 ### ✂️ Edit
 | Tool | What it does |
 |---|---|
-| `auto_edit` | Beat-synced edit in one call, in a preset style (`hype`, `phonk`, `cinematic`, `smooth`, `glitch`, `velocity`) or in the style of a reference video |
+| `inspect_folder` | **Zero-friction start:** scans a folder of raw clips, music, photos, logos, LUTs and references, classifies every file (with BPM) and picks the winning workflow automatically |
+| `preset_catalog` | Browse **14 ready-to-run viral presets** (`hype`, `velocity`, `aura`, `phonk`, `cinematic`, `travel`, `smooth`, `glitch`, `retro_vhs`, `sport`, `product_ad`, `anime`, `aesthetic`, `before_after`), 4 talking-head styles, and your saved recipes |
+| `auto_edit` | Beat-synced edit in one call with **automatic drop detection, energy curve, and pro SFX layering**, in any of the 14 presets or cloned from a reference video |
+| `talking_edit` | **One-call Premiere/CapCut talking-head editor** (YouTube, Reels, TikTok, UGC): cleans voice to −14 LUFS, removes pauses snapped to acoustic silence, adds alternating punch-in zooms, studio grade, hook title, ducked music, and karaoke captions |
 | `render_edl` | Full control with a JSON edit list; preview at half size first; unchanged clips are cached, so changes render fast |
 | `speech_segments` | Finds the parts with speech for jump cuts (pause removal) |
 | `snap_cuts` | Moves clip in/out times to the real pause in the sound (transcript word times are loose: a cut on them keeps the first sound of the next sentence) |
 | `clean_voice` | Cleans and masters a voice recording before editing: rumble and room noise down, presence, compression, loudness to -14 LUFS; the picture is copied |
 | `find_highlights` -> `make_shorts` | **Long video -> several shorts**: scores the whole video (loudness, movement, dense speech, strong opening lines, full sentences), the AI reads the candidates and picks the best ideas, then each becomes a finished 9:16 short: pauses removed, crop that follows the action, hook title, karaoke captions |
 | `motion_template` | **Professional animated graphics** from 5 templates - title, lower third, counter, kinetic words, call to action - with motion-design rules (enter-hold-exit, spring overshoot, stagger, payoff, safe zones), Persian text, rendered as transparent overlays. The `blade-motion` skill teaches the rules for custom graphics |
-| `subject_cutout` + `texts[].behind_subject` | **Subject separation** with a local AI model (U²-Net): **text behind the person/object** (the trendy title look), or cut the subject out - transparent, blurred background, new colour or a new background image/video |
+| `subject_cutout` + `texts[].behind_subject` | **Subject separation** with a local AI model (U²-Net / BiRefNet): **text behind the person/object** (the trendy title look), or cut the subject out - transparent, blurred background, new colour or a new background image/video |
 | `edit_playbook` | **Taste guide**: the rules that make edits feel professional (hook, energy curve, rhythm, motion continuity, speed ramps, transitions, text safe zones, colour, sound design, endings, platform specs, common mistakes, final checklist), each mapped to Blade's tools |
 | `edl_versions`, `restore_version` | Every render is a numbered version with a note: compare them or go back ("the earlier one was better") - re-rendered fast from cache |
-| `edit_ideas`, `learn_edit` | **Ideas library**: 12 proven edit formats (beat-sync flash, velocity, aura, cinematic travel, glitch, UGC hook, before/after, 3D spin, kinetic type, POV, smooth, sport) with structure, rhythm, camera, effects and one "wow" trick each; `learn_edit` turns any edit you like (e.g. a CapCut template preview or a TikTok Creative Center ad) into your own reusable recipe |
-| `transcribe` -> `fix_transcript` -> `make_caption_texts` | Captions in 3 steps: Whisper - **your choice of model** (`speech_models`: large-v3-turbo by default, large-v3, medium, small, your own OpenAI Whisper `.pt` file such as large-v3.pt, or a faster-whisper folder; the choice is saved) - writes the text with word times and marks unsure words; **the AI reads and corrects it** (misheard words, names, Persian spelling), times are re-aligned; then karaoke captions that also follow jump cuts |
-| `make_sfx` | Generated sound effects: whoosh, hit, riser, click, glitch, boom, swish |
+| `edit_ideas`, `learn_edit` | **Ideas library**: 12 proven edit formats with structure, rhythm, camera, effects and one "wow" trick each; `learn_edit` turns any edit you like (e.g. a CapCut template preview or a TikTok Creative Center ad) into your own reusable recipe |
+| `transcribe` -> `fix_transcript` -> `make_caption_texts` | Captions in 3 steps: Whisper - **your choice of model** (`speech_models`: large-v3-turbo by default, large-v3, medium, small, your own OpenAI Whisper `.pt` file, or a faster-whisper folder; the choice is saved) - writes the text with word times and marks unsure words; **the AI reads and corrects it** (misheard words, names, Persian spelling), times are re-aligned; then karaoke captions that also follow jump cuts |
+| `make_sfx` | 12 generated pro sound effects: `whoosh`, `hit`, `riser`, `click`, `glitch`, `boom`, `swish`, `pop`, `bass_drop`, `camera_shutter`, `tape_stop`, `ding` |
 | `camera_preset` | Smooth ready-made camera moves: 360 spin with stops, sway, whip, zoom pulse, tilt swing |
 
 Inside an edit list:
-- **Clips:** trim, speed, **speed ramps (with sound)**, **real slow motion with optical-flow in-between frames** (`slowmo`), reverse, **stabilize**, vertical crop that
-  can **follow the motion**, blurred-background fit, images and colour cards.
-- **Camera:** keyframed moves (`camera` effect): copy a reference shot's sway, whip, rotation and
-  zoom, or use a preset - with smooth easing and automatic cover zoom (no black corners).
-- **Effects:** zoom punch, slow zoom, shake, flash, strobe, RGB split, glitch, blur,
-  motion blur, grain, vignette, letterbox, invert.
-- **Colour:** 11 looks (teal-orange, cinematic, B&W, phonk, cyber, vintage…) and your own `.cube` LUTs.
-- **Transitions:** flash, zoom, glitch and whip cuts, and every ffmpeg crossfade (fade, slide, wipe, circle, pixelize…).
-- **Text:** 7 styles, 8 animations (pop, typewriter, flicker, word by word…), **correct
-  Persian and Arabic** (Vazirmatn font included), **colour emoji** 🔥.
-- **Overlays:** logo, picture-in-picture, emoji stickers.
-- **Audio:** music with fades and ducking, clip audio, sound effects, loudness to −14 LUFS.
+- **Clips:** trim, speed, **speed ramps (with sound)**, **real slow motion with optical-flow in-between frames** (`slowmo`), reverse, **stabilize**, anti-click jump-cut audio fades, vertical crop that can **follow the motion**, blurred-background fit, images and colour cards.
+- **Camera:** keyframed moves (`camera` effect): copy a reference shot's sway, whip, rotation and zoom, or use a preset - with smooth easing and automatic cover zoom (no black corners).
+- **Effects:** `glow` (dreamy highlight bloom/halation), `film_burn` (procedural warm light-leak flash), `vhs` (retro scanlines + chroma shift), `vignette_pulse` (beat-synced vignette pump), `sharpen`, `zoom_punch`, `zoom`, `shake`, `flash`, `strobe`, `rgb_split`, `glitch`, `blur`, `motion_blur`, `grain`, `vignette`, `letterbox`, `invert`.
+- **Colour:** **18 cinema & viral looks** (`cinema_warm`, `neon_noir`, `film_kodak`, `bleach_bypass`, `golden_hour`, `anime_pop`, `clean_studio`, `teal_orange`, `punchy`, `dark_moody`, `high_contrast_bw`, `cyber`, `vintage`…) and your own `.cube` LUTs.
+- **Transitions:** `flash`, `zoom`, `glitch`, `whip`, `film_burn`, and every ffmpeg crossfade (`fade`, `slide`, `wipe`, `circle`, `pixelize`…).
+- **Text:** 7 styles, 8 animations (`pop`, `typewriter`, `flicker`, `word_by_word`…), **correct Persian and Arabic** (Vazirmatn font included), **colour emoji** 🔥.
+- **Overlays:** logo, picture-in-picture, emoji stickers, `screen`/`add` blend with fade-in/out.
+- **Audio:** music with fades and ducking, clip audio, 12 built-in sound effects, loudness to −14 LUFS.
 - **Export:** any size (9:16, 1:1, 16:9), file size limit for upload.
 
 ### ✅ Check
@@ -164,11 +163,10 @@ cp -r skill/* ~/.claude/skills/
 ```
 Claude Desktop (`claude_desktop_config.json`): `{ "mcpServers": { "blade-editor": { "command": "blade-editor" } } }`
 
-## Limits
+## Limits & Security
 
-- Blade Editor edits your footage; it makes new scenes only through Google Flow (optional).
-- Complex After Effects work (masks, tracked 3D text, particles) is not copied exactly; the edit
-  gets close with rhythm, flashes, shake, zooms, colour, speed and text, plus Kinetograph graphics.
+- Blade Editor edits your footage locally and reads local media paths passed to its MCP tools; run it only on trusted projects, or set `BLADE_ALLOWED_ROOTS` (path-separated directories) to restrict file access to specific folders.
+- Complex After Effects work (masks, tracked 3D text, particles) is not copied exactly; the edit gets close with rhythm, flashes, shake, zooms, glow, film burn, colour, speed and text, plus Kinetograph graphics.
 - Automating the Google Flow website may be against Google's terms; use that part at your own risk.
 
 ## Report a problem (beta)

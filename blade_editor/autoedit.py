@@ -12,16 +12,24 @@ from . import analyze, audio, effects, ff
 
 PRESETS = {
     # cut_every: beats per shot; punch/flash/shake: probability on an accented cut.
-    "hype":      {"cut_every": 1, "punch": 0.7, "flash": 0.35, "shake": 0.35, "glitch": 0.1,  "grade": "punchy",      "transition": "cut"},
-    "phonk":     {"cut_every": 1, "punch": 0.6, "flash": 0.5,  "shake": 0.6,  "glitch": 0.25, "grade": "high_contrast_bw", "transition": "cut"},
-    "cinematic": {"cut_every": 4, "punch": 0.0, "flash": 0.0,  "shake": 0.0,  "glitch": 0.0,  "grade": "teal_orange", "transition": "fade", "slow_zoom": True, "letterbox": True},
-    "smooth":    {"cut_every": 2, "punch": 0.2, "flash": 0.1,  "shake": 0.0,  "glitch": 0.0,  "grade": "warm",        "transition": "cut", "slow_zoom": True},
-    "glitch":    {"cut_every": 1, "punch": 0.4, "flash": 0.2,  "shake": 0.3,  "glitch": 0.6,  "grade": "cyber",       "transition": "cut"},
+    "hype":         {"cut_every": 1, "punch": 0.7, "flash": 0.35, "shake": 0.35, "glitch": 0.1,  "grade": "punchy",           "transition": "cut",      "sfx_cut": "whoosh", "sfx_drop": "hit",       "drop_strobe": True},
+    "phonk":        {"cut_every": 1, "punch": 0.6, "flash": 0.5,  "shake": 0.6,  "glitch": 0.25, "grade": "high_contrast_bw", "transition": "cut",      "sfx_cut": "hit",    "sfx_drop": "bass_drop", "vignette_pulse": True, "drop_strobe": True},
+    "cinematic":    {"cut_every": 4, "punch": 0.0, "flash": 0.0,  "shake": 0.0,  "glitch": 0.0,  "grade": "cinema_warm",      "transition": "fade",     "slow_zoom": True,   "letterbox": True,       "grain": 6, "glow": 0.25, "sfx_drop": "boom"},
+    "smooth":       {"cut_every": 2, "punch": 0.2, "flash": 0.1,  "shake": 0.0,  "glitch": 0.0,  "grade": "warm",             "transition": "cut",      "slow_zoom": True,   "sfx_cut": "swish"},
+    "glitch":       {"cut_every": 1, "punch": 0.4, "flash": 0.2,  "shake": 0.3,  "glitch": 0.6,  "grade": "cyber",            "transition": "cut",      "sfx_cut": "glitch", "sfx_drop": "hit",       "drop_strobe": True},
     # velocity: shots of 1 beat (in 3 of 4 real velocity edits we measured, the median shot was
     # 0.33-0.57 s). On a downbeat (once per bar) the shot starts slow (optical-flow slow motion) with a short flash and a soft zoom punch, then runs
     # fast; other shots run fast. ramp: slow/fast speeds and the part of the shot that is slow.
-    "velocity":  {"cut_every": 1, "punch": 1.0, "flash": 1.0,  "shake": 0.0,  "glitch": 0.0,  "grade": "teal_orange", "transition": "cut",
-                  "ramp": {"slow": 0.35, "fast": 2.0, "hold": 0.45}},
+    "velocity":     {"cut_every": 1, "punch": 1.0, "flash": 1.0,  "shake": 0.0,  "glitch": 0.0,  "grade": "teal_orange",      "transition": "cut",      "sfx_cut": "swish",  "sfx_drop": "hit",
+                     "ramp": {"slow": 0.35, "fast": 2.0, "hold": 0.45}},
+    "aura":         {"cut_every": 2, "punch": 0.65, "flash": 0.45, "shake": 0.45, "glitch": 0.15, "grade": "neon_noir",       "transition": "cut",      "glow": 0.26,        "vignette_pulse": True,  "rgb_split": 0.4, "sfx_cut": "whoosh", "sfx_drop": "bass_drop"},
+    "travel":       {"cut_every": 2, "punch": 0.15, "flash": 0.0,  "shake": 0.0,  "glitch": 0.0,  "grade": "golden_hour",      "transition": "film_burn", "slow_zoom": True,  "grain": 5,              "sfx_cut": "whoosh", "sfx_drop": "boom"},
+    "retro_vhs":    {"cut_every": 2, "punch": 0.15, "flash": 0.1,  "shake": 0.15, "glitch": 0.0,  "grade": "film_kodak",       "transition": "film_burn", "vhs": 0.9,         "sfx_cut": "camera_shutter", "sfx_drop": "tape_stop"},
+    "sport":        {"cut_every": 1, "punch": 0.9, "flash": 0.6,  "shake": 0.5,  "glitch": 0.0,  "grade": "bleach_bypass",    "transition": "cut",      "sfx_cut": "whoosh", "sfx_drop": "boom",      "ramp": {"slow": 0.35, "fast": 2.0, "hold": 0.45}},
+    "product_ad":   {"cut_every": 2, "punch": 0.5, "flash": 0.1,  "shake": 0.0,  "glitch": 0.0,  "grade": "clean_studio",     "transition": "zoom",     "sharpen": 0.6,      "sfx_cut": "pop",        "sfx_drop": "whoosh"},
+    "anime":        {"cut_every": 1, "punch": 0.85, "flash": 0.55, "shake": 0.4, "glitch": 0.15, "grade": "anime_pop",        "transition": "cut",      "glow": 0.35,        "rgb_split": 0.35,       "sfx_cut": "swish", "sfx_drop": "hit", "drop_strobe": True},
+    "aesthetic":    {"cut_every": 2, "punch": 0.0, "flash": 0.0,  "shake": 0.0,  "glitch": 0.0,  "grade": "faded",            "transition": "dissolve", "slow_zoom": True,   "glow": 0.32,            "grain": 6, "sfx_cut": "swish"},
+    "before_after": {"cut_every": 2, "punch": 0.7, "flash": 0.2,  "shake": 0.25, "glitch": 0.0,  "grade": "punchy",           "transition": "cut",      "before_after": True, "sfx_cut": "whoosh",      "sfx_drop": "bass_drop"},
 }
 
 
@@ -116,6 +124,7 @@ def style_from_reference(ref_path: str) -> dict:
     msl = s["median_shot_length"] or 1.0
     cut_every = int(max(1, min(8, round(msl / beat))))
     cuts = max(1, len(a["cuts"]))
+    dissolve_share = len(a.get("dissolves", [])) / cuts
     style = {
         "cut_every": cut_every,
         "punch": round(min(0.9, 0.2 + s["mean_activity"] / 40), 2) if msl < 1.2 else 0.15,
@@ -133,13 +142,16 @@ def style_from_reference(ref_path: str) -> dict:
         "grade": _guess_grade(cp),
         # auto_edit grades each shot toward this measured colour (the named grade is the fallback).
         "color": cp,
-        "transition": "cut" if msl < 2.5 else "fade",
+        "transition": "fade" if (msl >= 2.5 or dissolve_share >= 0.45) else "cut",
+        "sfx_cut": "swish" if msl < 1.5 else "whoosh",
+        "sfx_drop": "hit" if msl < 1.5 else "boom",
         # auto_edit picks shots so the output's moving-camera share comes close to this. A slow
         # zoom on every shot would add movement on top (measured: +0.1 to +0.36), so it is off.
         "slow_zoom": False,
         "camera_moving": s["moving_camera_share"],
         "source": {"reference": ref_path, "bpm": bpm, "median_shot_length": msl,
-                   "cuts_on_beat_share": s.get("cuts_on_beat_share")},
+                   "cuts_on_beat_share": s.get("cuts_on_beat_share"),
+                   "dissolve_share": round(dissolve_share, 2)},
     }
     return {"style": style, "reference_analysis": a}
 
@@ -147,12 +159,13 @@ def style_from_reference(ref_path: str) -> dict:
 def _score_windows(src_analysis: dict, length: float,
                    moving: tuple[np.ndarray, float] | None = None) -> list[tuple[float, float, float]]:
     """(start, score, moving) for candidate windows that do not cross a cut in the source.
-    moving: share of the window's frames whose camera moves in the OUTPUT crop
-    (analyze.output_camera_moving), or 0 when it was not measured."""
+    Filters out static/frozen frames, blank screens and bright white title cards whenever real
+    moving footage is available, so camera-motion balancing never seeks out title cards."""
     per = src_analysis["per_second"]
     dur = src_analysis["file"]["duration"]
     shots = src_analysis["shots"]
-    out = []
+    clean: list[tuple[float, float, float]] = []
+    fallback: list[tuple[float, float, float]] = []
     for sh in shots:
         if sh["duration"] < length + 0.1:
             continue
@@ -162,14 +175,17 @@ def _score_windows(src_analysis: dict, length: float,
             act = float(np.mean([p["activity"] for p in secs]))
             cam = float(np.mean([p["camera_speed"] for p in secs]))
             bright = float(np.mean([p["brightness"] for p in secs]))
-            penalty = 4.0 if bright < 25 or bright > 235 else 0.0
+            is_junk = bright < 28 or bright > 218 or act < 1.2
+            penalty = (12.0 if bright < 28 or bright > 218 else 0.0) + (8.0 if act < 1.2 else 0.0)
             mv = 0.0
             if moving is not None:
                 fr, mfps = moving
                 part = fr[int(t * mfps): int((t + length) * mfps)]
                 mv = float(part.mean()) if len(part) else 0.0
-            out.append((round(t, 3), act + 0.5 * cam - penalty, mv))
+            row = (round(t, 3), act + 0.5 * cam - penalty, mv)
+            (fallback if is_junk else clean).append(row)
             t += max(0.25, length / 2)
+    out = clean or fallback
     if not out and dur >= length:
         out.append((max(0.0, (dur - length) / 2), 0.0, 0.0))
     return out
@@ -215,10 +231,36 @@ def _place_flashes(clips: list[dict], starts: list[tuple[float, float]], beats: 
         clips[k]["effects"].append({"type": "flash", "at": at, "dur": 0.1, "amount": 0.85})
 
 
+def _find_drop(loud: list[float], beats: list[float], downbeats: set[float], total: float) -> float | None:
+    """Find the strongest energy jump (musical drop) between 20% and 80% of the edit,
+    snapped to the nearest downbeat or beat."""
+    if not loud or len(loud) < 4 or total < 4.0:
+        return None
+    arr = np.asarray(loud[: max(1, int(np.ceil(total)))], dtype=np.float32)
+    if len(arr) < 4:
+        return None
+    q70 = float(np.percentile(arr, 70))
+    lo, hi = max(1, int(total * 0.2)), min(len(arr) - 1, int(total * 0.82))
+    best_t, best_jump = None, 0.0
+    for sec in range(lo, hi + 1):
+        prev = float(np.mean(arr[max(0, sec - 2): sec]))
+        jump = float(arr[sec]) - prev
+        if arr[sec] >= q70 and jump >= 2.5 and jump > best_jump:
+            best_jump, best_t = jump, float(sec)
+    if best_t is None:
+        return None
+    pool = sorted(downbeats) if downbeats else beats
+    cands = [b for b in pool if 1.2 <= b <= total - 0.8]
+    if not cands:
+        return round(best_t, 3)
+    return round(min(cands, key=lambda b: abs(b - best_t)), 3)
+
+
 def build_edl(sources: list[str], music: str, out_path: str, style: dict | str = "hype",
               duration: float | None = None, music_start: float = 0.0,
               width: int = 1080, height: int = 1920, fps: int = 30,
-              title: str | None = None, seed: int = 7, keep_order: bool = False) -> dict:
+              title: str | None = None, seed: int = 7, keep_order: bool = False,
+              auto_sfx: bool = True) -> dict:
     """Build a beat-synced EDL from source clips and a music track."""
     if isinstance(style, str):
         if style not in PRESETS:
@@ -242,6 +284,13 @@ def build_edl(sources: list[str], music: str, out_path: str, style: dict | str =
 
     music_len = ff.probe(music)["duration"] - music_start
     total = min(duration or music_len, music_len)
+    drop_at = _find_drop(loud, beats, downbeats, total)
+    if style.get("before_after") and drop_at is None:
+        # Guaranteed reveal point around 40% of the edit, snapped to a downbeat/beat.
+        target = total * 0.42
+        pool = sorted(downbeats) if downbeats else beats
+        cands = [b for b in pool if 1.0 <= b <= total - 1.0]
+        drop_at = round(min(cands, key=lambda b: abs(b - target)), 3) if cands else round(target, 3)
     # Start the first shot at 0 and cut on the beat grid after that.
     k = max(1, int(style.get("cut_every", 1)))
     ramp = style.get("ramp")
@@ -329,6 +378,8 @@ def build_edl(sources: list[str], music: str, out_path: str, style: dict | str =
         prev_src = s
         used[s].append((t, t + need))
         fx = []
+        if style.get("sharpen"):
+            fx.append({"type": "sharpen", "amount": float(style["sharpen"])})
         if style.get("slow_zoom"):
             z = 1.0 + 0.08 * (1 if i % 2 == 0 else -1)
             fx.append({"type": "zoom", "from": 1.0 if z > 1 else 1.08, "to": z if z > 1 else 1.0})
@@ -337,20 +388,31 @@ def build_edl(sources: list[str], music: str, out_path: str, style: dict | str =
         if "flash_rate" not in style and accent and i > 0 and rng.random() < style.get("flash", 0):
             # velocity: a 3-frame flash; others: up to 0.15 s
             fx.append({"type": "flash", "at": 0, "dur": 3 / fps if ramp else min(0.15, length * 0.5), "amount": 0.85})
+        if style.get("vignette_pulse") and accent:
+            fx.append({"type": "vignette_pulse", "at": 0, "dur": min(0.35, length * 0.85), "amount": 0.65})
+        if style.get("rgb_split") and accent and rng.random() < float(style["rgb_split"]):
+            fx.append({"type": "rgb_split", "at": 0, "dur": min(0.18, length * 0.5), "amount": 10})
         if rng.random() < style.get("shake", 0):
             fx.append({"type": "shake", "at": 0, "dur": min(0.35, length * 0.8), "amount": 22})
         if rng.random() < style.get("glitch", 0):
             fx.append({"type": "glitch", "at": max(0.0, length - 0.15), "dur": 0.12})
         tr = style.get("transition", "cut")
         clip = {"src": s, "in": round(t, 3), "out": round(t + need, 3), "mute": True, "effects": fx}
+        if style.get("before_after") and drop_at is not None:
+            if a < drop_at - 0.05:
+                clip["grade"] = "faded"
+            elif abs(a - drop_at) < 0.25:
+                clip["effects"].append({"type": "flash", "at": 0, "dur": 0.18, "amount": 0.9})
+                clip["effects"].append({"type": "zoom_punch", "at": 0, "dur": 0.3, "amount": 0.22})
         if pieces:
             clip["ramp"] = [[round(o, 4), sp] for o, sp in pieces]
         if i > 0 and tr != "cut":
             clip["transition"] = {"type": tr, "dur": min(0.4, length * 0.3)}
             # A crossfade overlaps shots, so lengthen this shot to keep the cut on the beat.
-            ext = clip["transition"]["dur"]
-            if t + length + ext <= analyses[s]["file"]["duration"]:
-                clip["out"] = round(t + length + ext, 3)
+            if tr not in ("flash", "zoom", "glitch", "whip", "film_burn"):
+                ext = clip["transition"]["dur"]
+                if t + length + ext <= analyses[s]["file"]["duration"]:
+                    clip["out"] = round(t + length + ext, 3)
         clips.append(clip)
         starts.append((a, length))
 
@@ -367,21 +429,57 @@ def build_edl(sources: list[str], music: str, out_path: str, style: dict | str =
     if style.get("flash_rate") and not ramp:
         _place_flashes(clips, starts, beats, style, total)
 
+    global_fx: list[dict] = []
+    if style.get("letterbox"):
+        global_fx.append({"type": "letterbox", "amount": 0.12})
+    if style.get("grain"):
+        global_fx.append({"type": "grain", "amount": float(style["grain"])})
+    if style.get("glow"):
+        global_fx.append({"type": "glow", "amount": float(style["glow"]), "radius": 16})
+    if style.get("vhs"):
+        global_fx.append({"type": "vhs", "amount": float(style["vhs"])})
+    if drop_at is not None and style.get("drop_strobe") and not pattern:
+        global_fx.append({"type": "strobe", "at": drop_at, "dur": min(0.42, max(0.2, total - drop_at)),
+                          "rate": 10, "amount": 0.45})
+
+    sfx_list: list[dict] = []
+    if auto_sfx:
+        if drop_at is not None:
+            if drop_at >= 1.2:
+                sfx_list.append({"kind": "riser", "at": round(max(0.0, drop_at - 1.35), 3),
+                                 "dur": round(min(1.35, drop_at), 3), "volume": 0.35})
+            sfx_list.append({"kind": style.get("sfx_drop", "hit"), "at": drop_at, "volume": 0.55})
+        cut_kind = style.get("sfx_cut")
+        if cut_kind:
+            last_sfx = -2.0
+            for idx, (st, _) in enumerate(starts):
+                if idx == 0 or st - last_sfx < 2.2:
+                    continue
+                if drop_at is not None and abs(st - drop_at) < 0.8:
+                    continue
+                if round(st, 3) in downbeats:
+                    offset = 0.12 if cut_kind in ("whoosh", "swish") else 0.0
+                    sfx_list.append({"kind": cut_kind, "at": round(max(0.0, st - offset), 3), "volume": 0.35})
+                    last_sfx = st
+
     edl = {
         "output": {"path": out_path, "width": width, "height": height, "fps": fps, "fit": "cover",
                    "grade": style.get("grade")},
         "clips": clips,
         "texts": [],
-        "global_effects": [{"type": "letterbox", "amount": 0.12}] if style.get("letterbox") else [],
+        "global_effects": global_fx,
         "audio": {"music": music, "music_start": music_start, "volume": 1.0, "fade_out": 1.0,
                   "keep_clip_audio": False},
-        "sfx": [],
+        "sfx": sfx_list,
     }
     if title:
         edl["texts"].append({"text": title, "start": 0.05, "end": min(2.5, total), "style": "impact",
                              "pos": "center", "anim": "pop"})
+        if auto_sfx:
+            edl["sfx"].append({"kind": "pop", "at": 0.05, "volume": 0.45})
     edl["_meta"] = {"bpm": beats_info["bpm"], "cuts": len(clips), "style": style,
-                    "duration": round(total, 3), "warnings": warnings}
+                    "duration": round(total, 3), "drop_at": drop_at, "sfx_count": len(edl["sfx"]),
+                    "warnings": warnings}
     if ramp:
         # The numbers cannot tell a still subject (a face the camera follows) from real movement,
         # so the agent checks the slow shots by eye after the render.

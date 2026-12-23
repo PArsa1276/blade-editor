@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from fractions import Fraction
@@ -93,9 +94,14 @@ def probe(path: str | Path) -> dict:
     return info
 
 
+def _max_media_bytes() -> int:
+    return int(os.environ.get("BLADE_MAX_MEDIA_BYTES", 512 * 1024 * 1024))
+
+
 def read_gray_frames(path: str | Path, width: int = 160, fps: float | None = None,
                      start: float = 0.0, duration: float | None = None) -> tuple[np.ndarray, float]:
-    """Decode a video to small grayscale frames. Return (frames[N,H,W] uint8, fps)."""
+    """Decode a video to small grayscale frames. Return (frames[N,H,W] uint8, fps).
+    Guards against accidental multi-hour full-rate decodes with BLADE_MAX_MEDIA_BYTES (default 512 MB)."""
     info = probe(path)
     if not info["video"]:
         raise FFError("The file has no video stream.")
@@ -103,6 +109,12 @@ def read_gray_frames(path: str | Path, width: int = 160, fps: float | None = Non
     src_fps = v["fps"] or 30.0
     use_fps = min(fps or src_fps, src_fps)
     height = max(2, int(round(width * v["height"] / max(1, v["width"]) / 2)) * 2)
+    span = duration if duration is not None else max(0.0, (info.get("duration") or 0.0) - start)
+    est = int(span * use_fps * width * height)
+    limit = _max_media_bytes()
+    if est > limit:
+        raise FFError(f"Requested frame decode (~{est // (1024 * 1024)} MB) exceeds BLADE_MAX_MEDIA_BYTES "
+                      f"({limit // (1024 * 1024)} MB). Lower fps/width or analyze a shorter window.")
     args = [_bin("ffmpeg"), "-hide_banner", "-nostdin", "-v", "error"]
     if start:
         args += ["-ss", f"{start:.3f}"]
@@ -122,10 +134,17 @@ def read_gray_frames(path: str | Path, width: int = 160, fps: float | None = Non
 
 def read_audio_mono(path: str | Path, sr: int = 22050, start: float = 0.0,
                     duration: float | None = None) -> np.ndarray:
-    """Decode audio to a mono float32 array. Return an empty array when no audio exists."""
+    """Decode audio to a mono float32 array. Return an empty array when no audio exists.
+    Guards against accidental multi-hour decodes with BLADE_MAX_MEDIA_BYTES (default 512 MB)."""
     info = probe(path)
     if not info["audio"]:
         return np.zeros(0, dtype=np.float32)
+    span = duration if duration is not None else max(0.0, (info.get("duration") or 0.0) - start)
+    est = int(span * sr * 4)
+    limit = _max_media_bytes()
+    if est > limit:
+        raise FFError(f"Requested audio decode (~{est // (1024 * 1024)} MB) exceeds BLADE_MAX_MEDIA_BYTES "
+                      f"({limit // (1024 * 1024)} MB). Lower sample rate or analyze a shorter window.")
     args = [_bin("ffmpeg"), "-hide_banner", "-nostdin", "-v", "error"]
     if start:
         args += ["-ss", f"{start:.3f}"]
