@@ -278,12 +278,22 @@ def _clean_edges(piece: str, mask: str, out: str, W: int, H: int, fps: int) -> s
                 break
             rgb = np.frombuffer(a, np.uint8).reshape(H, W, 3)
             alpha = np.frombuffer(b, np.uint8).reshape(H, W).astype(np.float32) / 255.0
-            enc.stdin.write(decontaminate(rgb, alpha, max(2.0, 6.0 * W / 1080)).tobytes())
-        enc.stdin.close()
+            try:
+                enc.stdin.write(decontaminate(rgb, alpha, max(2.0, 6.0 * W / 1080)).tobytes())
+            except BrokenPipeError:
+                break
+        if enc.stdin:
+            try:
+                enc.stdin.close()
+            except OSError:
+                pass
         enc.wait()
     finally:
-        dv.kill()
-        dm.kill()
+        for p in (dv, dm, enc):
+            if p.poll() is None:
+                p.kill()
+        for p in (dv, dm, enc):
+            p.wait()
     if enc.returncode:
         raise RuntimeError("Could not write the cleaned subject video.")
     return out
@@ -296,44 +306,56 @@ def cutout(src: str, out: str, background: str = "transparent", model: str = "u2
     blur, a colour (#RRGGBB or name) or an image/video file. clean_edges: remove the old
     background's colour from hair and other soft edges (no bright halo on the new background)."""
     import json
+    import re
+    from fractions import Fraction
+
     work = Path(out).with_suffix("")
     work.parent.mkdir(parents=True, exist_ok=True)
     piece = f"{work}_src.mp4"
-    cut = ["-ss", f"{start:.3f}"] + (["-t", f"{duration:.3f}"] if duration else [])
-    subprocess.run(["ffmpeg", "-v", "error", "-y", *cut, "-i", src, "-c:v", "libx264", "-crf", "12",
-                    "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", piece], check=True)
-    info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                                      "stream=width,height,r_frame_rate", "-of", "json", piece],
-                                     capture_output=True, text=True, encoding="utf-8", errors="replace").stdout)["streams"][0]
-    W, H = int(info["width"]), int(info["height"])
-    a, b = info["r_frame_rate"].split("/")
-    fps = max(1, round(int(a) / int(b or 1)))
-    mask = mask_video(piece, f"{work}_mask.mkv", W, H, fps, None, model, every=every, keep=keep, remove=remove)
-    fg, temp = piece, [piece, mask]
-    if clean_edges and background != "blur":
-        fg = _clean_edges(piece, mask, f"{work}_fg.mkv", W, H, fps)
-        temp.append(fg)
-    if background == "transparent":
-        out = str(Path(out).with_suffix(".mov"))
-        graph = "[0:v]format=rgba[c];[1:v]format=gray[m];[c][m]alphamerge[v]"
-        venc = ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le"]
-        extra = []
-    else:
-        if background == "blur":
-            bg = "[0:v]split[c][b];[b]boxblur=20:2[bg]"
+    temp: list[str] = [piece]
+    try:
+        cut = ["-ss", f"{start:.3f}"] + (["-t", f"{duration:.3f}"] if duration else [])
+        subprocess.run(["ffmpeg", "-v", "error", "-y", *cut, "-i", src, "-c:v", "libx264", "-crf", "12",
+                        "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", piece], check=True)
+        info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                          "stream=width,height,r_frame_rate", "-of", "json", piece],
+                                         capture_output=True, text=True, encoding="utf-8", errors="replace").stdout)["streams"][0]
+        W, H = int(info["width"]), int(info["height"])
+        try:
+            fr = float(Fraction(info["r_frame_rate"]))
+        except (ZeroDivisionError, ValueError):
+            fr = 0.0
+        fps = max(1, round(fr)) if fr > 0 else 30
+        mask = mask_video(piece, f"{work}_mask.mkv", W, H, fps, None, model, every=every, keep=keep, remove=remove)
+        temp.append(mask)
+        fg = piece
+        if clean_edges and background != "blur":
+            fg = _clean_edges(piece, mask, f"{work}_fg.mkv", W, H, fps)
+            temp.append(fg)
+        if background == "transparent":
+            out = str(Path(out).with_suffix(".mov"))
+            graph = "[0:v]format=rgba[c];[1:v]format=gray[m];[c][m]alphamerge[v]"
+            venc = ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le"]
             extra = []
-        elif Path(background).exists():
-            extra = ["-i", background]
-            bg = f"[2:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1[bg];[0:v]null[c]"
         else:
-            extra = ["-f", "lavfi", "-i", f"color=c={background}:s={W}x{H}:r={fps}"]
-            bg = "[2:v]null[bg];[0:v]null[c]"
-        graph = (f"{bg};[1:v]format=gray[m];[c]format=rgba[cr];[cr][m]alphamerge[fg];"
-                 "[bg][fg]overlay=shortest=1,format=yuv420p[v]")
-        venc = ["-c:v", "libx264", "-crf", "18", "-preset", "medium"]
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", fg, "-i", mask, *extra, "-filter_complex", graph,
-                    "-map", "[v]", "-map", "0:a?", *venc, "-c:a", "aac", "-shortest", out], check=True)
-    for f in temp:
-        Path(f).unlink(missing_ok=True)
+            if background == "blur":
+                bg = "[0:v]split[c][b];[b]boxblur=20:2[bg]"
+                extra = []
+            elif Path(background).exists():
+                extra = ["-i", background]
+                bg = f"[2:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1[bg];[0:v]null[c]"
+            else:
+                if not re.fullmatch(r"#?[a-zA-Z0-9_]+(@[0-9.]+)?", str(background)):
+                    raise ValueError(f"Invalid background color {background!r}. Use 'transparent', 'blur', a #RRGGBB/color name, or an existing file path.")
+                extra = ["-f", "lavfi", "-i", f"color=c={background}:s={W}x{H}:r={fps}"]
+                bg = "[2:v]null[bg];[0:v]null[c]"
+            graph = (f"{bg};[1:v]format=gray[m];[c]format=rgba[cr];[cr][m]alphamerge[fg];"
+                     "[bg][fg]overlay=shortest=1,format=yuv420p[v]")
+            venc = ["-c:v", "libx264", "-crf", "18", "-preset", "medium"]
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", fg, "-i", mask, *extra, "-filter_complex", graph,
+                        "-map", "[v]", "-map", "0:a?", *venc, "-c:a", "aac", "-shortest", out], check=True)
+    finally:
+        for f in temp:
+            Path(f).unlink(missing_ok=True)
     return {"output": str(Path(out).resolve()), "background": background, "model": model, "size": f"{W}x{H}",
             "fps": fps, "device": device(model), "edges_cleaned": fg != piece}

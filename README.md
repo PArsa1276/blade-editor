@@ -166,6 +166,7 @@ Claude Desktop (`claude_desktop_config.json`): `{ "mcpServers": { "blade-editor"
 
 ## Limits
 
+- Blade reads/writes local files; run only on projects you trust.
 - Blade Editor edits your footage; it makes new scenes only through Google Flow (optional).
 - Complex After Effects work (masks, tracked 3D text, particles) is not copied exactly; the edit
   gets close with rhythm, flashes, shake, zooms, colour, speed and text, plus Kinetograph graphics.
