@@ -16,7 +16,7 @@ import numpy as np
 from . import camera, effects, emoji, ff, sfx, text
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
-CUSTOM_TRANSITIONS = {"cut", "flash", "zoom", "glitch", "whip"}
+CUSTOM_TRANSITIONS = {"cut", "flash", "zoom", "glitch", "whip", "film_burn"}
 
 
 def _num(v, default):
@@ -181,6 +181,8 @@ def normalize(edl: dict) -> dict:
         elif t == "whip":
             c["effects"] += [{"type": "blur", "at": 0, "dur": 0.12, "amount": 18},
                              {"type": "shake", "at": 0, "dur": 0.2, "amount": 30}]
+        elif t == "film_burn":
+            c["effects"].append({"type": "film_burn", "at": 0, "dur": 0.3, "amount": 0.85})
     # Put every clip end on a whole frame of the output timeline. Rounding each clip on its own
     # lost ~0.5 frame per clip, so the picture drifted ahead of the music over many short cuts.
     fps, exact, frames = float(out["fps"]), 0.0, 0
@@ -240,7 +242,7 @@ def _slow(speed: float, mode: str, fps: int, W: int, H: int, final: bool) -> lis
 
 # Change this when a segment's picture changes for the same clip, so old cached segments are
 # not used again (v2: slowed clips no longer end with frozen frames).
-SEGMENT_VERSION = "v2"
+SEGMENT_VERSION = "v3"
 
 
 def _segment(c: dict, out: dict, seg_dir: Path, scale: float) -> Path:
@@ -312,7 +314,13 @@ def _segment(c: dict, out: dict, seg_dir: Path, scale: float) -> Path:
     post += effects.look_chain(scaled, W, H, D)
     post += [f"tpad=stop_mode=clone:stop_duration={D:.4f}", f"trim=duration={D:.4f}",
              "setpts=PTS-STARTPTS", "format=yuv420p"]
-    graph.append(f"[v1]{','.join(post)}[vout]")
+    g_nodes, g_out = effects.graph_effects(scaled, "v1p", W, H, D, prefix="sg")
+    if g_nodes:
+        graph.append(f"[v1]{','.join(post)}[v1p]")
+        graph.extend(g_nodes)
+        graph.append(f"[{g_out}]format=yuv420p[vout]")
+    else:
+        graph.append(f"[v1]{','.join(post)}[vout]")
 
     use_audio = c["_has_audio"] and not c.get("mute")
     if use_audio:
@@ -333,6 +341,9 @@ def _segment(c: dict, out: dict, seg_dir: Path, scale: float) -> Path:
             a += _atempo(c["speed"])
         a += [f"volume={_num(c.get('volume'), 1.0):.3f}",
               "aformat=sample_rates=48000:channel_layouts=stereo", "apad", f"atrim=duration={D:.4f}"]
+        # Subtle 10 ms anti-click micro-fades on clip edges so jump cuts never click/pop.
+        if D > 0.06:
+            a += ["afade=t=in:d=0.010", f"afade=t=out:st={max(0.0, D - 0.010):.4f}:d=0.010"]
         if c.get("ramp"):
             graph.append(f"[ramped]{','.join(a)}[aout]")
             a = None
@@ -394,7 +405,13 @@ def render(edl: dict, work_dir: str | Path, preview: bool = False) -> dict:
     vpost += effects.motion_chain(edl["global_effects"], W, H, total)
     vpost += effects.look_chain(edl["global_effects"], W, H, total)
     vpost.append("format=yuv420p")
-    graph.append(f"[{cur_v}]{','.join(vpost)}[vbase]")
+    gg_nodes, gg_out = effects.graph_effects(edl["global_effects"], "vbase0", W, H, total, prefix="gg")
+    if gg_nodes:
+        graph.append(f"[{cur_v}]{','.join(vpost)}[vbase0]")
+        graph.extend(gg_nodes)
+        graph.append(f"[{gg_out}]format=yuv420p[vbase]")
+    else:
+        graph.append(f"[{cur_v}]{','.join(vpost)}[vbase]")
     cur_v, vpost = "vbase", []
     overlays = list(edl.get("overlays") or [])
     texts = []

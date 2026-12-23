@@ -16,50 +16,59 @@ import anyio
 from mcp.server.mcpserver import Context, Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from . import __build__, __version__, analyze, audio, autoedit, camera, captions, effects, ff, flow, motion, prompts, qa, recipes, remake, render, sfx, shorts, text
+from . import __build__, __version__, analyze, audio, autoedit, camera, captions, director, effects, ff, flow, motion, prompts, qa, recipes, remake, render, sfx, shorts, text
 
 HOME = Path(os.environ.get("BLADE_HOME", Path.home() / "blade_projects")).expanduser()
 
 INSTRUCTIONS = """\
-Blade Editor edits video locally with ffmpeg. Free, no credit limits.
+Blade Editor edits video locally with ffmpeg. Free, no credit limits, no watermark.
 
-FIRST: call `start_here` once per conversation. If first_use=true, ask the user (in their
-language) if they want the short guide; if yes, call `guide` and translate it fully.
-
-IDEAS: for a creative edit, call `edit_ideas` with the user's request first and build on the best
-recipe (structure, rhythm, the "wow" trick) - adapted to the footage and the user's words. Read
-the 1-3 `edit_playbook` sections the job needs, and its checklist before the final render.
-Every render is a version: "go back" -> edl_versions + restore_version.
-LONG VIDEO -> SHORTS: transcript first, then find_highlights; pick by meaning (complete idea,
-hook in 3 s, payoff), then make_shorts.
-`learn_edit` saves a reference the user likes as a new recipe.
+BEGINNER-FIRST RULE (FIRST-TRY SUCCESS):
+Users may be complete beginners who only say "edit this folder", "make it viral", or "copy this
+reference". Never dump technical jargon (EDL, LUFS, keyframes, ffmpeg) or ask technical questions.
+1. Call `start_here` once per conversation.
+2. If the user points to a folder (or the current folder) without listing files, call
+   `inspect_folder` FIRST to classify every video, reference, music track, photo, logo and LUT and
+   get the recommended workflow immediately.
+3. Choose the fastest winning path:
+   - Reference video + user footage -> `auto_edit(sources, music, output, style=<ref_path>)`
+     (clones shot rhythm, flashes, camera movement share, per-shot colour, transitions, and SFX),
+     then refine with `reference_breakdown` camera keys or `motion_template` if needed.
+   - Reference video + NO footage -> `remake_plan` -> Google Flow (`flow_generate_image` refs +
+     `flow_generate_video` with `video_prompt`, ask before spending credits) -> `remake_assemble`.
+   - Talking-head / YouTube / Reels / UGC video -> `talking_edit` (cleans voice to -14 LUFS,
+     removes pauses with acoustic `snap_cuts`, adds alternating punch-in zooms, studio grade,
+     hook title, ducked music, and karaoke captions in ONE call).
+   - Long video (>= 90s) -> several shorts -> `transcribe` + `fix_transcript` -> `find_highlights`
+     -> `make_shorts`.
+   - Action / travel / product / aesthetic clips + music -> `auto_edit` with one of the 14 presets
+     (`preset_catalog`: hype, velocity, aura, phonk, cinematic, travel, smooth, glitch, retro_vhs,
+     sport, product_ad, anime, aesthetic, before_after) — includes automatic drop detection, energy
+     curve, and pro SFX layering!
+4. For custom creative edits, call `edit_ideas` and read the 1-3 `edit_playbook` sections needed
+   (always `checklist` before the final render). Every render is a version (`edl_versions`,
+   `restore_version`). `learn_edit` saves any reference as a reusable preset.
 
 DECIDE BEFORE THE FIRST RENDER: run `reference_breakdown` (when there is a reference) and
 `view_frames` on the reference and sources. Map each part to a tool: camera moves -> `camera`
 effect with the breakdown's keys (or `camera_preset`); 3D turns, designed titles/graphics ->
 `motion_graphic` (Kinetograph); hook titles, name tags, numbers, CTAs -> `motion_template`
-(transparent overlay; rules in the blade-motion skill); missing shots -> Google Flow: keyframe images first (`flow_generate_image`, same references for every
-shot), then video from them (`first_frame`/`last_frame`, prompt with `video_prompt`); ask before
-spending credits); NO footage at all ("make one like this reference") -> `remake_plan` (fewest
-Flow clips, measured camera per shot) -> Flow -> `remake_assemble`;
-beats -> clip in/out on beats or `auto_edit`. Tell the user briefly what will match exactly,
-approximately, or not at all - then make ONE complete, standard edit (no half versions).
+(transparent overlay; rules in `blade-motion`); text behind person -> `texts[].behind_subject`;
+missing shots -> Google Flow (dry run first, ask before spending). Tell the user briefly in plain
+language what you will make — then deliver ONE complete, polished edit (no weak half-versions).
 
-TRUST MEASUREMENTS: cuts from `analyze_video` are measured; check doubts once with
-`verify_cuts`, re-run at most once with `sensitivity`. Repeated analysis of a file is refused
-(`limit_reached`): accept the earlier result. At most 2 previews and 2 revision rounds.
+TRUST MEASUREMENTS: cuts from `analyze_video` are measured; check doubts once with `verify_cuts`,
+re-run at most once with `sensitivity`. Repeated analysis of a file is refused (`limit_reached`):
+accept the earlier result. At most 2 previews and 2 revision rounds.
 
 CAPTIONS (3 steps, never skip step 2). Before the first transcription, if `speech_models` shows
-no saved choice, show the user its choices (and models found on their computer) and ask which to
-use; then pass it with remember=true. `transcribe` (set language; put spoken names/topic words in
-`prompt`) -> read every `review` line and correct misheard words, names, spelling and
-punctuation with `fix_transcript` (only changed lines; keep the spoken words, do not summarise)
+no saved choice, show the user its choices and ask which to use (`remember=true`). `transcribe`
+-> review every line and fix misheard words/names/Persian spelling with `fix_transcript`
 -> `make_caption_texts(transcript_path, keep=<jump-cut pairs>)` -> put its texts_file in `texts`.
 
-Loop: preview with render_edl(preview=true) -> view_frames -> final -> quality_check (+
-compare_videos with a reference). Times are seconds; clip effect times are from the clip start;
+Loop: preview with `render_edl(preview=true)` -> `view_frames` -> final -> `quality_check` (+
+`compare_videos` with a reference). Times are seconds; clip effect times are from clip start;
 texts/sfx/overlays/global_effects use output time. Persian/Arabic text and colour emoji work.
-Skills blade-edit, blade-spec and blade-ponytail give the full rules when installed.
 """
 
 mcp = MCPServer("blade-editor", instructions=INSTRUCTIONS, version=__version__)
@@ -469,15 +478,84 @@ def learn_edit(reference_path: str, name: str, tags: str = "", notes: str = "",
 
 
 @mcp.tool()
+def inspect_folder(folder: str = ".", check_bpm: bool = True) -> dict:
+    """Scan a folder of raw media files, classify every asset (reference video, talking-head,
+    B-roll clips, music with BPM, photos, logos, LUTs), and return the recommended one-shot
+    editing workflow. Call this FIRST when a user points to a folder or says 'edit these'."""
+    return director.inspect_folder(folder, check_bpm=check_bpm)
+
+
+@mcp.tool()
+def preset_catalog() -> dict:
+    """Browse Blade Editor's Katana-style preset catalog: 14 ready-to-run beat-synced montage
+    presets for `auto_edit`, 4 talking-head styles for `talking_edit`, plus any user recipes
+    saved with `learn_edit`."""
+    descriptions = {
+        "hype": "Fast 1-beat cuts, zoom punches, flashes on downbeats, punchy look, drop strobe & impact SFX",
+        "velocity": "Viral speed ramps (fast -> optical-flow slow-mo on the beat -> fast) with flashes & swishes",
+        "aura": "Dark neon-noir aura edit: dreamy glow halation, vignette pulse, RGB split & sub-bass drops",
+        "phonk": "High-contrast B&W, heavy camera shake, flashes, glitch hits, vignette pulse & bass drops",
+        "cinematic": "Slow 4-beat storytelling, cinema-warm grade, subtle glow & grain, letterbox, smooth fades",
+        "travel": "Golden-hour travel/vlog reel with warm film-burn light-leak transitions & slow zooms",
+        "smooth": "Warm aesthetic 2-beat flow, gentle zooms, light punches and soft swishes",
+        "glitch": "Cyberpunk/tech/gaming look with glitch & RGB-split hits on every bar and digital SFX",
+        "retro_vhs": "Nostalgic Kodak film + VHS scanlines, film-burn transitions, camera shutter & tape-stop SFX",
+        "sport": "High-energy sports highlight: bleach-bypass look, speed-ramp peaks, shake, flash & boom SFX",
+        "product_ad": "Clean commercial studio look: crisp sharpening, zoom transitions, pop & whoosh SFX",
+        "anime": "Vibrant anime/action pop: glow halation, RGB split, fast 1-beat punches & drop strobe",
+        "aesthetic": "Dreamy soft lofi/fashion/food edit: faded look, subtle glow & grain, smooth dissolves",
+        "before_after": "Transformation reveal: calm faded 'before' -> riser -> bass-drop flash -> punchy 'after'",
+    }
+    return {
+        "montage_presets": {k: {"description": descriptions.get(k, ""), "config": v} for k, v in autoedit.PRESETS.items()},
+        "talking_styles": list(director._TALKING_STYLES),
+        "user_recipes": [{"name": r["name"], "idea": r.get("idea", ""), "tags": r.get("tags", "")}
+                         for r in recipes.user_recipes()],
+    }
+
+
+@mcp.tool()
+def talking_edit(path: str, output_path: str, style: str = "dynamic", music: str | None = None,
+                 music_volume: float = 0.22, title: str | None = None, transcript_path: str | None = None,
+                 clean_audio: bool = True, remove_pauses: bool = True, punch_zoom: bool = True,
+                 width: int = 1080, height: int = 1920, fps: int = 30, preview: bool = False,
+                 project: str | None = None) -> dict:
+    """One-call Premiere/CapCut talking-head auto-editor (YouTube, Reels, TikTok, UGC, podcasts):
+    cleans voice to -14 LUFS, removes silent pauses snapped to real acoustic silence, adds
+    alternating dynamic punch-in zooms to hide jump cuts, applies studio colour & sharpening,
+    optional hook title + pop SFX, ducked background music, and karaoke captions.
+    style: dynamic (default, energetic YouTube/Reels), clean (minimal), ugc (punchy + yellow captions),
+    cinematic (warm filmic)."""
+    src = _abs(path)
+    mus = _abs(music) if music else None
+    tr = _abs(transcript_path) if transcript_path else None
+    out = str(Path(output_path).expanduser().resolve())
+    proj = _project(project)
+    edl = director.build_talking_edl(
+        src, out, proj / "work", style=style, music=mus, music_volume=music_volume,
+        title=title, transcript_path=tr, clean_audio=clean_audio, remove_pauses=remove_pauses,
+        punch_zoom=punch_zoom, width=width, height=height, fps=fps,
+    )
+    meta = edl.pop("_meta")
+    edl_path = _save(proj, "edl_talking", edl)
+    snapshot = json.loads(json.dumps(edl))
+    r = render.render(edl, proj / "work", preview=preview)
+    r["version"] = _add_version(snapshot, preview, f"talking_edit {style}", project)
+    return {"result": r, "edl_path": edl_path, "meta": meta}
+
+
+@mcp.tool()
 def auto_edit(sources: list[str], music: str, output_path: str,
               style: str | dict = "hype", duration: float | None = None, music_start: float = 0.0,
               width: int = 1080, height: int = 1920, fps: int = 30, title: str | None = None,
-              keep_order: bool = False, seed: int = 7, preview: bool = False,
+              keep_order: bool = False, seed: int = 7, auto_sfx: bool = True, preview: bool = False,
               project: str | None = None) -> dict:
-    """Make a beat-synced edit from your clips and a music track in one call.
-    style: a preset name (hype, phonk, cinematic, smooth, glitch, velocity), a recipe saved with learn_edit,
-    a style dict from style_from_reference, or a path to a reference video. The EDL is saved so you
-    can change it and call render_edl again."""
+    """Make a beat-synced edit from your clips and a music track in one call, with automatic
+    drop detection, energy curve, and pro SFX layering.
+    style: any of the 14 built-in presets (hype, velocity, aura, phonk, cinematic, travel, smooth,
+    glitch, retro_vhs, sport, product_ad, anime, aesthetic, before_after), a recipe saved with
+    learn_edit, a style dict from style_from_reference, or a path to a reference video.
+    The EDL is saved so you can refine anything and call render_edl again."""
     src = [_abs(s) for s in sources]
     saved = {r["name"]: r for r in recipes.user_recipes() if r.get("style")}
     if isinstance(style, str) and style in saved:
@@ -486,7 +564,7 @@ def auto_edit(sources: list[str], music: str, output_path: str,
         style = autoedit.style_from_reference(_abs(style))["style"]
     out = str(Path(output_path).expanduser().resolve())
     edl = autoedit.build_edl(src, _abs(music), out, style, duration, music_start, width, height, fps,
-                             title, seed, keep_order)
+                             title, seed, keep_order, auto_sfx=auto_sfx)
     proj = _project(project)
     meta = edl.pop("_meta")
     edl_path = _save(proj, "edl_auto", edl)
