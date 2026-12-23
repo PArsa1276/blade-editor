@@ -122,7 +122,7 @@ async def _connect(port: int = 0):  # Chrome DevTools route
         raise RuntimeError(f"Could not connect to Chrome ({endpoint}). Is Chrome open with remote "
                            f"debugging on, and did you click Allow? ({e})")
     pages = [p for c in browser.contexts for p in c.pages]
-    page = next((p for p in pages if "/flow" in p.url), None)
+    page = next((p for p in pages if any(p.url.startswith(m) for m in FLOW_MATCH)), None)
     if page is None:
         # No Flow tab yet: open one in the user's own Chrome (logged in already).
         ctx = browser.contexts[0] if browser.contexts else await browser.new_context()
@@ -176,7 +176,10 @@ async def _download(page, key: str, info: dict, out: Path) -> bool:
         out.write_bytes(base64.b64decode(b64.split(",", 1)[1]))
         return True
     if not url or MEDIA_RE.search(url):
-        origin = re.match(r"https?://[^/]+", page.url).group(0)
+        m = re.match(r"https?://[^/]+", page.url)
+        if not m:
+            return False
+        origin = m.group(0)
         url = f"{origin}/fx/api/trpc/media.getMediaUrlRedirect?name={key}"
     resp = await page.request.get(url, timeout=120000)
     if resp.ok and resp.headers.get("content-type", "").startswith("video/"):

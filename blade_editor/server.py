@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -160,9 +161,19 @@ def _abs(path: str) -> str:
 
 
 def _save(project: Path, stem: str, data: Any) -> str:
-    out = project / f"{stem}_{time.strftime('%Y%m%d_%H%M%S')}.json"
-    out.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    ns = time.time_ns() % 1_000_000
+    out = project / f"{stem}_{time.strftime('%Y%m%d_%H%M%S')}_{ns:06d}.json"
+    tmp = out.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(out)
     return str(out)
+
+
+def _prune_old(directory: Path, pattern: str, keep: int = 20) -> None:
+    """Keep only the N newest auxiliary files matching `pattern` so project dirs do not grow unbounded."""
+    files = sorted(directory.glob(pattern), key=lambda p: p.stat().st_mtime, reverse=True)
+    for old in files[keep:]:
+        old.unlink(missing_ok=True)
 
 
 GUIDE = Path(__file__).with_name("GUIDE.md")
@@ -260,7 +271,8 @@ def probe_media(path: str) -> dict:
     return ff.probe(_abs(path))
 
 
-_CALLS: dict[tuple[str, str], int] = {}
+_CALLS: dict[tuple[str, str, Any], int] = {}
+_CALLS_LOCK = threading.Lock()
 LIMITS = {"analyze_video": 2, "verify_cuts": 1, "reference_breakdown": 2}
 
 
@@ -268,15 +280,17 @@ def _budget(tool: str, path: str, force: bool = False) -> dict | None:
     """Hard cap on repeated checks of the same file, so a doubt can never become a loop.
     The file's size and change time are part of the key: a file that was rendered again counts
     as a new file. force=True (the user asked for a new measurement) skips the cap."""
-    f = Path(path).expanduser()
+    f = Path(path).expanduser().resolve()
     try:
         st = f.stat()
         stamp = (st.st_size, int(st.st_mtime))
     except OSError:
         stamp = None
     key = (tool, str(f), stamp)
-    _CALLS[key] = _CALLS.get(key, 0) + 1
-    if _CALLS[key] > LIMITS[tool] and not force:
+    with _CALLS_LOCK:
+        _CALLS[key] = _CALLS.get(key, 0) + 1
+        count = _CALLS[key]
+    if count > LIMITS[tool] and not force:
         return {"limit_reached": True,
                 "message": f"{tool} already ran {LIMITS[tool]}x on this file (unchanged) in this chat. Use the "
                            "earlier result as final; do not check it again. Tell the user any doubt. "
@@ -345,8 +359,9 @@ def verify_cuts(path: str, cuts: list[float], project: str | None = None) -> lis
     sheet = PILImage.new("RGB", (cols * tw, -(-len(tiles) // cols) * th), (0, 0, 0))
     for i, t in enumerate(tiles):
         sheet.paste(t, ((i % cols) * tw, (i // cols) * th))
-    out = proj / f"verify_cuts_{int(time.time())}.jpg"
+    out = proj / f"verify_cuts_{int(time.time() * 1000)}.jpg"
     sheet.save(out, quality=80)
+    _prune_old(proj, "verify_cuts_*.jpg", keep=20)
     return [Image(path=str(out)), json.dumps({"cuts": cuts[:24], "image": str(out)})]
 
 
@@ -357,8 +372,8 @@ def extract_motion(path: str, start: float = 0.0, end: float | None = None, max_
     zoom, shake). Put the keys in a clip effect {"type": "camera", "keys": ...} to copy the move
     onto any clip (key times are from the shot start)."""
     m = camera.measure(_abs(path), start, end)
-    return {"keys": camera.keyframes(m, max_keys), "moves": camera.describe(m),
-            "duration": round(float(m["t"][-1]), 3)}
+    dur = round(float(m["t"][-1]), 3) if len(m["t"]) else 0.0
+    return {"keys": camera.keyframes(m, max_keys), "moves": camera.describe(m), "duration": dur}
 
 
 @mcp.tool()
@@ -418,8 +433,10 @@ def view_frames(path: str, start: float = 0.0, end: float | None = None, count: 
     """Show frames of a video as one contact-sheet image so you can SEE the content.
     Each tile is labelled with its index, time and frame number. Use `every` for a fixed step
     (for example 0.1 for a frame-by-frame read of a short part)."""
-    out = _project(project) / f"sheet_{Path(path).stem}_{int(time.time() * 1000)}.jpg"
+    proj = _project(project)
+    out = proj / f"sheet_{Path(path).stem}_{int(time.time() * 1000)}.jpg"
     r = analyze.contact_sheet(_abs(path), str(out), start, end, every, count, cols, thumb_width)
+    _prune_old(proj, "sheet_*.jpg", keep=25)
     return [Image(path=r["image"]), json.dumps({"times": r["times"], "image": r["image"]})]
 
 
@@ -583,7 +600,7 @@ def _versions_dir(output_path: str, project: str | None) -> Path:
 def _add_version(edl: dict, preview: bool, note: str, project: str | None) -> int:
     d = _versions_dir(edl["output"]["path"], project)
     d.mkdir(parents=True, exist_ok=True)
-    n = len(list(d.glob("v*.json"))) + 1
+    n = max((int(f.stem[1:]) for f in d.glob("v*.json") if f.stem[1:].isdigit()), default=0) + 1
     (d / f"v{n:03d}.json").write_text(json.dumps(
         {"version": n, "time": time.strftime("%Y-%m-%d %H:%M:%S"), "preview": preview, "note": note,
          "edl": edl}, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -703,8 +720,13 @@ def subject_cutout(path: str, output_path: str, background: str = "transparent",
     that always stay (e.g. a desk in front of the speaker: [[0, 0.78, 1, 1]]) or always go.
     For text behind the subject use texts[].behind_subject instead."""
     from . import subject
-    bg = background if background in ("transparent", "blur") or not Path(background).expanduser().exists() \
-        else _abs(background)
+    is_path_like = any(ch in background for ch in ("/", "\\", ".")) and not background.startswith("#")
+    if background in ("transparent", "blur"):
+        bg = background
+    elif is_path_like or Path(background).expanduser().exists():
+        bg = _abs(background)
+    else:
+        bg = background
     return subject.cutout(_abs(path), str(Path(output_path).expanduser().resolve()), bg, model, start, duration,
                           clean_edges, every, keep, remove)
 
@@ -761,8 +783,13 @@ def compare_videos(reference: str, output: str, count: int = 8, project: str | N
     sheet = PILImage.new("RGB", (max(a.width, b.width), a.height + b.height))
     sheet.paste(a, (0, 0))
     sheet.paste(b, (0, a.height))
+    a.close()
+    b.close()
+    for x in rows:
+        Path(x).unlink(missing_ok=True)
     path = proj / f"compare_{stamp}.jpg"
     sheet.save(path, quality=85)
+    _prune_old(proj, "compare_*.jpg", keep=20)
     keys = ("cuts_per_second", "median_shot_length", "flashes_per_second", "shake_share",
             "moving_camera_share", "cuts_on_beat_share", "mean_activity")
     sa = analyze.analyze_video(_abs(reference))["summary"]
@@ -820,7 +847,12 @@ def fix_transcript(transcript_path: str, fixes: dict[str, str]) -> dict:
     are re-aligned to the new words. Saves a new file; give its path to make_caption_texts."""
     src = Path(_abs(transcript_path))
     tr = captions.apply_fixes(json.loads(src.read_text(encoding="utf-8")), fixes)
-    out = src.with_name(src.stem.removesuffix("_fixed") + "_fixed.json")
+    base = re.sub(r"_fixed\d*$", "", src.stem)
+    out = src.with_name(f"{base}_fixed.json")
+    idx = 2
+    while out.exists() or out.resolve() == src.resolve():
+        out = src.with_name(f"{base}_fixed{idx}.json")
+        idx += 1
     out.write_text(json.dumps(tr, ensure_ascii=False, indent=1), encoding="utf-8")
     return {"transcript_path": str(out), "changed": len(fixes), "review": captions.review_text(tr)}
 

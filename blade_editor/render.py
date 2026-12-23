@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from . import camera, effects, emoji, ff, sfx, text
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 CUSTOM_TRANSITIONS = {"cut", "flash", "zoom", "glitch", "whip", "film_burn"}
+_COLOR_RE = re.compile(r"^#?[a-zA-Z0-9_]+(@[0-9.]+)?$")
 
 
 def _num(v, default):
@@ -114,7 +116,10 @@ def normalize(edl: dict) -> dict:
         src = c.get("src")
         if not src:
             raise ValueError(f"clip {i}: src is required.")
-        if not str(src).startswith("color:") and not Path(src).exists():
+        if str(src).startswith("color:"):
+            if not _COLOR_RE.fullmatch(str(src)[6:]):
+                raise ValueError(f"clip {i}: invalid color {str(src)[6:]!r}")
+        elif not Path(src).exists():
             raise ValueError(f"clip {i}: file not found: {src}")
         is_image = Path(str(src)).suffix.lower() in IMAGE_EXT or str(src).startswith("color:")
         c["_image"] = is_image
@@ -165,6 +170,8 @@ def normalize(edl: dict) -> dict:
         effects.validate(c["effects"])
         tr = c.get("transition") or {"type": "cut"}
         tr = {"type": tr} if isinstance(tr, str) else dict(tr)
+        if not re.fullmatch(r"[a-z0-9_]+", str(tr.get("type", ""))):
+            raise ValueError(f"clip {i}: invalid transition type {tr.get('type')!r}")
         tr.setdefault("dur", 0.3)
         c["transition"] = tr
         clips.append(c)
@@ -199,7 +206,10 @@ def normalize(edl: dict) -> dict:
     texts = []
     for it in edl["texts"]:
         if isinstance(it, str):
-            data = json.loads(Path(it).expanduser().read_text(encoding="utf-8"))
+            p = Path(it).expanduser()
+            if not p.exists():
+                raise ValueError(f"Texts file not found: {p}")
+            data = json.loads(p.read_text(encoding="utf-8"))
             texts += data["texts"] if isinstance(data, dict) else data
         else:
             texts.append(it)
@@ -249,8 +259,11 @@ def _segment(c: dict, out: dict, seg_dir: Path, scale: float) -> Path:
     W = int(out["width"] * scale) // 2 * 2
     H = int(out["height"] * scale) // 2 * 2
     fps = out["fps"]
-    key = json.dumps({k: v for k, v in c.items() if not k.startswith("_") or k in ("_dur",)},
-                     sort_keys=True, default=str) + f"{W}x{H}@{fps}" + SEGMENT_VERSION
+    key = (json.dumps({k: v for k, v in c.items() if not k.startswith("_") or k in ("_dur",)},
+                      sort_keys=True, default=str)
+           + f"{W}x{H}@{fps}" + SEGMENT_VERSION
+           + json.dumps({"fit": c.get("fit") or out["fit"], "grade": c.get("grade") or out.get("grade")},
+                        sort_keys=True, default=str))
     src = c["src"]
     if not str(src).startswith("color:"):
         st = Path(src).stat()
