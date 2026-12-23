@@ -252,3 +252,9 @@ def test_m6_streaming_read_and_memory_cap(tmp_path, monkeypatch):
     monkeypatch.setenv("BLADE_MAX_MEDIA_BYTES", "1024")
     with pytest.raises(ff.FFError, match="BLADE_MAX_MEDIA_BYTES"):
         ff.read_gray_frames(clip, width=80, fps=10)
+
+
+def test_o4_cube_lut_path_escapes_single_quotes():
+    from blade_editor import effects
+    out = effects.grade("/tmp/user's_lut.cube")
+    assert out == ["lut3d=file='/tmp/user\\'s_lut.cube'"]
