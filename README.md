@@ -36,10 +36,11 @@ you only say what you want, in any language.
 **One command** (needs [Node.js](https://nodejs.org)): quit the Claude app, then run
 
 ```bash
-npx github:PArsa1276/blade-editor
+npx https://github.com/PArsa1276/blade-editor/archive/refs/tags/v0.2.0.tar.gz
 ```
 
-(When the npm package is published, `npx blade-editor` also works.) It does all
+(Or for the latest `main` branch on npm 11+: `npx --allow-git=all github:PArsa1276/blade-editor`.
+When the npm package is published, `npx blade-editor` also works.) It does all
 the steps below by itself: Python and ffmpeg checks, Blade Editor, the Claude settings, the
 skills, the Chrome extension and Kinetograph. Open the Claude app again when it says ready.
 

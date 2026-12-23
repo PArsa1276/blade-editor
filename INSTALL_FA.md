@@ -4,7 +4,7 @@
 > [Issues](https://github.com/PArsa1276/blade-editor/issues/new/choose) گزارش بدهید.
 >
 > **راه کوتاه (Node.js لازم است):** اپ Claude را ببندید و در ترمینال بزنید:
-> `npx github:PArsa1276/blade-editor` — همهٔ قدم‌های پایین را خودش انجام می‌دهد. اگر می‌خواهید قدم به
+> `npx https://github.com/PArsa1276/blade-editor/archive/refs/tags/v0.2.0.tar.gz` — همهٔ قدم‌های پایین را خودش انجام می‌دهد. اگر می‌خواهید قدم به
 > قدم پیش بروید، از همین راهنما استفاده کنید.
 
 ## چه چیزهایی لازم دارید
