@@ -85,6 +85,9 @@ Complete beginners: follow [INSTALL.md](INSTALL.md) (English) or [INSTALL_FA.md]
 | `auto_edit` | Beat-synced edit in one call, using any preset (`hype`, `phonk`, `cinematic`, `smooth`, `glitch`, `velocity`), any of the 12 built-in recipe names (`beat_sync_flash`, `velocity_edit`, `aura_edit`, `sport_highlight`, …), a learned recipe, or a reference video path |
 | `styles` | Lists all named styles accepted by `auto_edit` (built-in presets, built-in recipes, and user recipes from `learn_edit`) |
 | `edit_from_reference` | One-step reference-to-edit: measures a reference video once and builds a beat-synced edit from your clips and music, returning the rendered output, EDL, measured style, and reference summary |
+| `effect_presets`, `apply_effect_preset` | **Local effect preset library**: 12 ready-to-use looks (`cinematic_film`, `vhs_retro`, `cyber_glitch`, `hype_punch`, `shake_impact`, `noir_drama`, …) + all colour grades applied in one call without writing an EDL |
+| `join_with_transition` | Join 2+ clips with any of 23 named local transitions (`flash`, `zoom`, `glitch`, `whip`, `fade`, `slideleft`, `circleopen`, `pixelize`, …) in one call without writing an EDL |
+| `upscale_video` | **Local 2x/4x upscaler**: uses free MIT `realesrgan-ncnn-vulkan` when installed on `PATH`, or falls back to high-quality offline `ffmpeg` Lanczos + unsharp |
 | `render_edl` | Full control with a JSON edit list; preview at half size first; unchanged clips are cached, so changes render fast |
 | `speech_segments` | Finds the parts with speech for jump cuts (pause removal) |
 | `snap_cuts` | Moves clip in/out times to the real pause in the sound (transcript word times are loose: a cut on them keeps the first sound of the next sentence) |
@@ -199,4 +202,4 @@ pip install ".[test]" && pytest -q
 - Font: Vazirmatn, SIL Open Font License 1.1 (`licenses/`).
 - Emoji fallback: Twemoji (CC-BY 4.0), downloaded only when no colour-emoji font is on the computer.
 - Ideas for the Google Flow part from [google-flow-mcp](https://github.com/vynnlee/google-flow-mcp) (MIT), rewritten.
-- Kinetograph is downloaded from npm into `~/.blade-editor/kinetograph` (not bundled); it has its own PolyForm Small Business licence.
+- Kinetograph (optional `motion_graphic`/`motion_template` extras only) is downloaded from npm into `~/.blade-editor/kinetograph` (not bundled) and has its own PolyForm Small Business licence. Core editing, local effect/transition presets, and `upscale_video` (ffmpeg / optional MIT `realesrgan-ncnn-vulkan`) do not depend on Kinetograph and are 100% MIT.
